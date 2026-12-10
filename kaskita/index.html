@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#160606">
+  <meta name="description" content="Mainkan satu shift keuangan UMKM. Pilih usaha, bereskan transaksi, dan kejar rekor pribadimu.">
+  <title>KasKita — Arcade pembukuan UMKM</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="engine.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="practice.js" defer></script>
+  <script src="academy.js" defer></script>
+  <script src="novel.js" defer></script>
+  <script src="bpr.js" defer></script>
+  <script src="campus.js" defer></script>
+</head>
+<body>
+<header><div class="studio-nav"><a id="gallery-home" href="../"><img src="../cube-studio-ltd.png" alt="Cube Studio Ltd."><span>← Galeri demo</span></a></div><div class="bar"><div class="brand"><img src="icon.svg" alt="" width="38" height="38">KasKita<span>ARCADE</span></div><nav><button class="quiet" id="campus">Kampus</button> <button class="quiet" id="records">Rekor lokal</button></nav></div></header>
+<p id="storage-note" role="status" hidden></p>
+<main id="screen" tabindex="-1"></main>
+<footer><span>KasKita <b>×</b> Cube Studio</span><span>Simulasi keuangan UMKM</span></footer>
+<dialog id="board" aria-labelledby="board-title"><h2 id="board-title">Rekor lokal</h2><div id="rank"></div><button id="close" class="primary">Tutup</button></dialog>
+<noscript>Aktifkan JavaScript untuk memainkan KasKita.</noscript>
+</body></html>
