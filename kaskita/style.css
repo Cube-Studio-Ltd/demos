@@ -2,7 +2,7 @@
 @font-face { font-family:"Inter Tight"; src:url("fonts/intertight.ttf") format("truetype"); font-weight:100 900; font-display:swap }
 @font-face { font-family:"IBM Plex Mono"; src:url("fonts/ibmplexmono.ttf") format("truetype"); font-weight:500 600; font-display:swap }
 * { box-sizing:border-box }
-:root { color-scheme:dark; --ink:#160606; --panel:#1f0b0b; --orange:#ff7400; --cream:#e2d09d; --muted:#b39a73; --line:#e4d19b38; --mono:"IBM Plex Mono",Consolas,monospace }
+:root { color-scheme:dark; --ink:#160606; --panel:#1f0b0b; --orange:#ff7400; --cream:#e2d09d; --muted:#a89266; --line:#e4d19b38; --mono:"IBM Plex Mono",Consolas,monospace }
 body { margin:0; background:var(--ink); color:var(--cream); font:16px/1.55 Inter,"Segoe UI",sans-serif }
 header { border-bottom:1px solid var(--line) }
 .bar,main,footer { width:min(1180px,92%); margin:auto }
@@ -271,3 +271,4 @@ dialog h2 { margin:0 0 16px; font-size:32px }
 .studio-nav a {display:flex;align-items:center;justify-content:space-between;gap:12px;width:min(1180px,100%);margin:auto;color:white;text-decoration:none;font-size:14px}
 .studio-nav a:hover span {text-decoration:underline}
 .studio-nav img {width:auto;height:28px;max-width:48%;object-fit:contain}
+footer a{color:inherit}

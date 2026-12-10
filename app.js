@@ -27,7 +27,7 @@ function art(key){if(key==='kaskita')return '<img class="thumb photo" src="kaski
  bandul:'<path d="M50 23h175M85 23l-15 44m110-44 26 76" stroke="#334555" stroke-width="4"/><circle cx="70" cy="68" r="11" fill="#354555"/><circle cx="206" cy="100" r="13" fill="#ff7400"/>',
  glb:'',glbb:''};shapes.marks='<rect x="55" y="20" width="166" height="98" rx="6" fill="white"/><path d="M75 48h125m-125 22h125m-125 22h85" stroke="#293646" stroke-width="6"/>';shapes.physics=shapes.bandul;for(const k of ['glb','glbb']) shapes[k]='<path d="M20 99h235" stroke="#475761" stroke-width="3"/>'+[0,1,2,3].map(i=>'<g opacity="'+(.25+i*.24)+'" transform="translate('+(k==='glb'?32+i*60:30+i*i*22)+' 0)"><rect y="69" width="32" height="17" rx="3" fill="#ff7400"/><circle cx="6" cy="92" r="6"/><circle cx="25" cy="92" r="6"/></g>').join('');
  return '<svg class="thumb" viewBox="0 0 280 140" aria-hidden="true">'+shapes[key]+'</svg>'}
-function card(k){const [a,b,c,d]=cards[k];return '<a class="card" href="'+(k==='kaskita'?'kaskita/?lang='+lang:'#'+k)+'">'+art(k)+'<h2>'+tx(a,b)+'</h2><p>'+tx(c,d)+'</p></a>'}
+function card(k){const [a,b,c,d]=cards[k];return '<a class="card" href="'+(k==='kaskita'?'kaskita/index.html?lang='+lang:'#'+k)+'">'+art(k)+'<h2>'+tx(a,b)+'</h2><p>'+tx(c,d)+'</p></a>'}
 function section(name,keys){return '<section><h2>'+name+'</h2><div class="cards">'+keys.map(card).join('')+'</div></section>'}
 if(route==='pavilion')script('three.min.js',()=>script('pavilion.js'));
 else if(route==='bandul')script('bandul.js');
@@ -36,7 +36,51 @@ else if(route==='estate')script('three.min.js',()=>script('riyadh-imagery.js',()
 else if(['glb','glbb'].includes(route))script('experiences.js');
 else if(route==='marks')script('marks.js');
 else if(route==='physics')app.innerHTML='<h1>'+tx('Physics lab','Lab fisika')+'</h1><p>'+tx('Choose an experiment. Make your prediction before running it.','Pilih percobaan. Buat prediksi sebelum mulai mengamati.')+'</p><div class="cards">'+['bandul','glb','glbb'].map(card).join('')+'</div>';
-else app.innerHTML='<section class="hero"><h1>'+tx('Interactive demos','Demo interaktif')+'</h1></section>'+section(tx('Events & real estate','Pameran & properti'),['pavilion','estate'])+section(tx('Teaching & school operations','Pengajaran & operasional sekolah'),['marks','physics','presensi'])+section(tx('Business & finance','Bisnis & keuangan'),['kaskita']);
+else renderShowroom();
 if(['bandul','glb','glbb'].includes(route)){const nav=document.createElement('nav');nav.className='labnav';nav.innerHTML='<a href="#physics">← '+tx('Physics lab','Lab fisika')+'</a>';app.before(nav);menu.addEventListener('change',()=>nav.querySelector('a').textContent='← '+tx('Physics lab','Lab fisika'))}
 
 
+
+
+function projectLink(key){
+  const demo=cards[key][lang==='id'?1:0];
+  const subject=tx('Pilot enquiry','Diskusi pilot')+' · '+demo;
+  const body=tx('I tried ','Saya sudah mencoba ')+demo+tx('. I would like to explore a pilot for my team.\n\nAudience: \nScenario to simulate: \nWhat a successful pilot would show: ','. Saya ingin membahas pilot untuk tim kami.\n\nPengguna sasaran: \nSkenario yang ingin dicoba: \nHasil yang ingin dilihat dari pilot: ');
+  return 'mailto:info@cubestudio.hk?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
+}
+
+function renderShowroom(){
+  const paths=[
+    {key:'pavilion', sector:tx('Exhibitions','Pameran'), title:tx('One booth. Which layout earns the floor space?','Satu booth. Layout mana yang layak dibangun?'), task:tx('Stand in the aisle, then switch from a product launch to a meeting for four buyers. See what each layout gives up.','Lihat dari lorong, lalu ubah booth peluncuran produk menjadi ruang temu empat pembeli. Bandingkan apa yang terlihat dan ruang yang tersisa.'), action:tx('Compare booth layouts','Bandingkan layout booth')},
+    {key:'estate', sector:tx('Real estate','Properti'), title:tx('Which home fits your buyer?','Hunian mana yang cocok untuk pembeli Anda?'), task:tx('Explore the Riyadh concept development and compare two three-bedroom homes as you would in a sales meeting.','Jelajahi konsep kawasan Riyadh, lalu bandingkan dua hunian tiga kamar seperti saat mendampingi calon pembeli.'), action:tx('Explore the residences','Jelajahi hunian')},
+    {key:'physics', sector:tx('Education','Pendidikan'), title:tx('Can your students predict the next swing?','Bisakah siswa menebak bandul mana yang lebih cepat?'), task:tx('Predict which pendulum finishes ten swings first. Run the experiment and see whether the result supports your prediction.','Tebak bandul mana yang lebih dulu menyelesaikan sepuluh ayunan. Jalankan percobaan dan cek prediksi Anda.'), action:tx('Try the pendulum lab','Coba lab bandul')},
+    {key:'kaskita', sector:tx('Business & finance','Bisnis & keuangan'), title:tx('Can your trainee close the books?','Bisakah peserta pelatihan Anda menutup buku?'), task:tx('Take a shift at a small Indonesian business. Work through its transactions in KasKita, a finance game in Bahasa Indonesia.','Ambil satu shift di usaha kecil. Ajak peserta menangani transaksinya sendiri lewat permainan keuangan KasKita.'), action:tx('Play a shift','Mainkan satu shift')}
+  ];
+  app.classList.add('showroom');
+  app.innerHTML='<div class="showroom-head"><h1>'+tx('Find a simulation for your team','Pilih simulasi untuk tim Anda')+'</h1><p>'+tx('What field do you work in?','Anda bergerak di bidang apa?')+'</p></div><div class="sector-picker" role="group" aria-label="'+tx('Field','Bidang')+'"></div><section id="spotlight" aria-live="polite"></section><h2 class="catalog-title">'+tx('All demos','Semua demo')+'</h2>'+section(tx('Events & real estate','Pameran & properti'),['pavilion','estate'])+section(tx('Teaching & school operations','Pengajaran & operasional sekolah'),['marks','physics','presensi'])+section(tx('Business & finance','Bisnis & keuangan'),['kaskita']);
+  const picker=app.querySelector('.sector-picker');
+  function choose(item){
+    for(const button of picker.children)button.setAttribute('aria-pressed',String(button.dataset.key===item.key));
+    const target=item.key==='kaskita'?'kaskita/index.html?lang='+lang:item.key==='physics'?'#bandul':'#'+item.key;
+    el('spotlight').innerHTML='<div class="spot-copy"><h2>'+item.title+'</h2><p>'+item.task+'</p><a class="spot-action" href="'+target+'">'+item.action+' →</a><a class="pilot-link" href="'+projectLink(item.key)+'">'+tx('Discuss a pilot by email','Diskusikan pilot via email')+'</a></div>'+art(item.key);
+  }
+  for(const item of paths){
+    const button=document.createElement('button');
+    button.textContent=item.sector;
+    button.dataset.key=item.key;
+    button.onclick=()=>choose(item);
+    picker.append(button);
+  }
+  choose(paths[0]);
+}
+
+if(Object.hasOwn(cards,route)){
+  const footer=document.createElement('footer');
+  footer.className='pilot-footer';
+  function localizeFooter(){
+    footer.innerHTML='<strong>'+tx('Try this with your own scenario','Coba dengan skenario tim Anda')+'</strong><a href="'+projectLink(route)+'">'+tx('Discuss a pilot by email','Diskusikan pilot via email')+' →</a>';
+  }
+  localizeFooter();
+  app.after(footer);
+  menu.addEventListener('change',localizeFooter);
+}
