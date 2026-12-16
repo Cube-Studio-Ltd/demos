@@ -102,7 +102,7 @@ export async function renderer(canvas, lost) {
     device.queue.writeBuffer(buf, 0, arr);
     return { buf, count: verts.count };
   });
-  const camera = new T.PerspectiveCamera(56, 1, 0.15, 540),
+  const camera = new T.PerspectiveCamera(56, 1, 0.15, 740),
     matrix = new T.Matrix4(),
     proj = new T.Matrix4(),
     clip = new T.Matrix4().set(
@@ -181,10 +181,10 @@ export async function renderer(canvas, lost) {
     camera.aspect = w / h;
     camera.position.set(
       f.x + Math.sin(f.yaw) * dist + shake * Math.sin(t * 71),
-      dist * 0.42 + 3 + shake * Math.sin(t * 61),
+      (f.y || 0) + dist * 0.42 + 3 + shake * Math.sin(t * 61),
       f.z + Math.cos(f.yaw) * dist,
     );
-    camera.lookAt(f.x, 4.6, f.z);
+    camera.lookAt(f.x, (f.y || 0) + 4.6 + (f.lift || 0), f.z);
     camera.updateMatrixWorld();
     camera.updateProjectionMatrix();
     proj

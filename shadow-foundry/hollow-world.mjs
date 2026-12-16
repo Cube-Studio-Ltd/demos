@@ -48,12 +48,11 @@ export function chunk(cx, cz) {
   for (let i = 0; i < 4; i++) {
     const x = cx * CELL + (i % 2 ? 8 : -8) + (hash(cx, cz, i * 7) - 0.5) * 3,
       z = cz * CELL + (i >= 2 ? 8 : -8) + (hash(cx, cz, i * 7 + 1) - 0.5) * 3;
-    const landmark =
-      i === 1 && ((cx % 4) + 4) % 4 === 2 && ((cz % 4) + 4) % 4 === 2;
+    const landmark = i === 1 && (cx & 7) === 6 && (cz & 7) === 4;
     const kind = landmark ? 5 : Math.floor(hash(cx, cz, i * 7 + 2) * 5);
-    const w = kind === 3 ? 4 : 5 + hash(cx, cz, i * 7 + 3) * 3,
+    const w = landmark ? 20 : kind === 3 ? 4 : 5 + hash(cx, cz, i * 7 + 3) * 3,
       h = landmark
-        ? 26 + hash(cx, cz, 57) * 12
+        ? 66 + hash(cx, cz, 57) * 24
         : kind === 3
           ? 5
           : kind === 4
@@ -69,8 +68,13 @@ export function chunk(cx, cz) {
       h: body,
       body: h,
       kind,
+      monument: landmark
+        ? ["Eclipse Orrery", "Choir Gate", "Crown of Embers"][
+            Math.floor(hash(cx, cz, 91) * 3)
+          ]
+        : null,
       style,
-      max: landmark ? 11 : kind === 3 || kind === 4 ? 2 : 4,
+      max: landmark ? 26 : kind === 3 || kind === 4 ? 2 : 4,
     });
   }
   return { cx, cz, objects, style };
@@ -79,17 +83,64 @@ export function architecture(put, o, far = false, health = o.max) {
   const { x, z, w, body: h, style: s, kind } = o;
   const wall = health < o.max ? 0x503541 : s.wall;
   if (kind === 5) {
-    put(3, x, h * 0.42, z, w * 1.3, h * 0.84, w * 1.3, wall);
-    put(1, x, h * 0.91, z, w * 1.5, h * 0.3, w * 1.5, s.roof);
-    put(2, x, h + 3, z, w * 0.65, 6, w * 0.65, s.glow, 0.93);
-    put(4, x, h + 3, z, 10, 10, 2, s.trim, 0.85, 0.25, 0.5);
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2,
-        xx = x + Math.cos(a) * w * 0.67,
-        zz = z + Math.sin(a) * w * 0.67;
-      put(1, xx, h * 0.42, zz, 2.3, h * 0.85, 2.3, s.trim);
-      put(2, xx, h * 0.63, zz, 1.2, 4, 1.2, s.glow, 0.88);
+    const crown = health > o.max * 0.45 ? s.glow : 0xff694d;
+    put(3, x, h * 0.12, z, w, h * 0.24, w, wall);
+    for (const side of [-1, 1]) {
+      put(
+        1,
+        x + side * w * 0.35,
+        h * 0.42,
+        z,
+        8,
+        h * 0.84,
+        8,
+        s.roof,
+        0,
+        0,
+        0,
+        side * 0.06,
+      );
+      put(0, x + side * w * 0.36, h * 0.35, z, 1, h * 0.65, 1, crown, 0.95);
     }
+    if (o.monument === "Eclipse Orrery") {
+      put(2, x, h * 0.74, z, 14, 17, 14, wall);
+      put(4, x, h * 0.74, z, 27, 27, 9, crown, 1, 0.45, 0.75);
+      put(4, x, h * 0.74, z, 31, 31, 11, s.trim, 0.95, 1.15, -0.6);
+    } else if (o.monument === "Choir Gate") {
+      put(4, x, h * 0.68, z, 26, 38, 12, crown, 0.95, 0, 0.25);
+      for (let j = -2; j <= 2; j++)
+        put(
+          0,
+          x + j * 3,
+          h * 0.75,
+          z,
+          1.5,
+          12 - Math.abs(j) * 3,
+          1.5,
+          s.trim,
+          0.85,
+        );
+    } else {
+      for (let j = 0; j < 7; j++) {
+        const a = (j * Math.PI * 2) / 7;
+        put(
+          2,
+          x + Math.cos(a) * 11,
+          h * 0.79,
+          z + Math.sin(a) * 11,
+          4,
+          15,
+          4,
+          crown,
+          0.95,
+          0,
+          0,
+          0.2 * Math.cos(a),
+        );
+      }
+      put(4, x, h * 0.72, z, 25, 25, 8, s.trim, 0.95, Math.PI / 2);
+    }
+    put(2, x, h * 0.94, z, 4, 9, 4, crown, 1);
     return;
   }
   if (kind === 3) {
@@ -198,6 +249,23 @@ export class City {
     this.cz = cz;
     this.tiles = [];
     this.near = [];
+    this.beacons = [];
+    // Keep only skyline silhouettes outside the detailed streets.
+    this.skyline = [];
+    for (let a = cx - 14; a <= cx + 14; a++) {
+      for (let b = cz - 14; b <= cz + 14; b++) {
+        if (Math.max(Math.abs(cx - a), Math.abs(cz - b)) <= 5) continue;
+        const o = chunk(a, b).objects[Math.floor(hash(a, b, 66) * 4)];
+        if (!o.monument) this.skyline.push(o);
+      }
+    }
+    for (let a = cx - 16; a <= cx + 16; a++)
+      if ((a & 7) === 6) {
+        for (let b = cz - 16; b <= cz + 16; b++)
+          if ((b & 7) === 4) {
+            this.beacons.push(chunk(a, b).objects[1]);
+          }
+      }
     for (let a = -5; a <= 5; a++)
       for (let b = -5; b <= 5; b++) {
         const tile = this.tile(cx + a, cz + b);
@@ -231,6 +299,19 @@ export class City {
     return this.damage.get(o.id) ?? o.max;
   }
   draw(put, cutaway) {
+    put(0, this.cx * CELL, -1.6, this.cz * CELL, 1250, 2, 1250, 0x493445);
+    for (const o of this.skyline) {
+      if (this.hp(o) > 0)
+        put(0, o.x, o.body * 0.5, o.z, o.w, o.body, o.w, o.style.wall);
+    }
+    for (const o of this.beacons) {
+      const [a, b] = o.id.split(",").map(Number);
+      if (
+        Math.max(Math.abs(a - this.cx), Math.abs(b - this.cz)) > 5 &&
+        this.hp(o) > 0
+      )
+        architecture(put, o, true, this.hp(o));
+    }
     for (const { tile, far } of this.tiles) {
       const x = tile.cx * CELL,
         z = tile.cz * CELL;

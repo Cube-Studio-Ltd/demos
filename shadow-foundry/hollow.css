@@ -323,3 +323,46 @@ dialog::backdrop {
   font-size: 11px;
   margin-top: 4px;
 }
+
+#navigation {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  background: #21152ade;
+  border-right: 2px solid #ffc589;
+  padding: 8px 12px;
+  color: #fff0dc;
+}
+#navigation small,
+#integrity {
+  font: 11px monospace;
+  color: #ffcf95;
+}
+#navigation button {
+  font-size: 12px;
+  padding: 4px 7px;
+}
+#navigation div {
+  display: flex;
+  gap: 4px;
+}
+#strike:disabled {
+  cursor: default;
+}
+@media (max-width: 650px) {
+  #navigation {
+    position: static;
+    width: fit-content;
+    justify-items: start;
+    padding: 4px 7px;
+  }
+  #navigation small {
+    display: none;
+  }
+  #keys {
+    display: none;
+  }
+}

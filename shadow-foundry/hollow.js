@@ -1,5 +1,5 @@
-import { renderer } from "./hollow-render.js";
-import { City, district } from "./hollow-world.mjs";
+import { renderer } from "./hollow-render.js?v=skyroads";
+import { City, district, architecture } from "./hollow-world.mjs?v=skyroads";
 import { Score } from "./hollow-audio.js";
 import { Pair } from "./link.js?v=hollow";
 import { Wings, paintHands } from "./stage.js?v=hollow";
@@ -17,6 +17,80 @@ const aim = { u: 0.5, v: 0.52 },
   camera = { x: 0, z: 0, yaw: 0.48, zoom: 27, shake: 0 },
   player = { x: 0, z: 0 },
   mate = { x: 0, z: 0 };
+let flying = false,
+  dashTime = 0,
+  dashReady = 0,
+  dashX = 0,
+  dashZ = 0,
+  destination = null,
+  courseDelay = 0,
+  collapses = [];
+function chooseCourse(next = false) {
+  const living = (city.beacons || [])
+    .filter((o) => city.hp(o) > 0)
+    .sort((a, b) => distanceTo(a) - distanceTo(b));
+  const index = living.findIndex((o) => o.id === destination?.id);
+  destination =
+    living[next ? (index + 1) % Math.min(living.length, 4) : 0] || null;
+}
+function distanceTo(o) {
+  return Math.hypot(o.x - player.x, o.z - player.z);
+}
+function setFlight(on) {
+  if (screen !== "play" || $("book").open || on === flying) return;
+  flying = on;
+  music.tone(on ? 180 : 540, on ? 720 : 125, 0.48, 0.24, "triangle");
+  feedback(on ? "Skyroad open" : "Descending");
+  shards(player.x, player.y + 1, player.z, 18, 0x93ffe9, 7);
+}
+function dash(dx = 0, dz = -1) {
+  if (screen !== "play" || $("book").open || t < dashReady) return;
+  dashReady = t + 0.72;
+  dashTime = 0.24;
+  const c = Math.cos(camera.yaw),
+    s = Math.sin(camera.yaw);
+  dashX = dx * c + dz * s;
+  dashZ = dz * c - dx * s;
+  music.hiss(0.18, 0.35, 5400);
+}
+function handleSign(id) {
+  if (screen !== "play" || $("book").open) return;
+  if (id === "one") {
+    const marked = gpu.sight(
+      aim.u,
+      aim.v,
+      city.beacons.filter((o) => city.hp(o) > 0),
+    );
+    if (marked) {
+      destination = marked;
+      if (role) pair.send?.({ k: "course", id: marked.id });
+    }
+  }
+  fire(id);
+  if (id === "thumb-up") setFlight(true);
+  if (id === "thumb-down") setFlight(false);
+  const dir = {
+    "swipe-up": [0, -1],
+    "swipe-down": [0, 1],
+    "swipe-left": [-1, 0],
+    "swipe-right": [1, 0],
+  }[id];
+  if (dir) dash(...dir);
+}
+$("dash").onclick = () => dash();
+$("fly").onclick = () => setFlight(!flying);
+$("course").onclick = () => {
+  chooseCourse(true);
+  if (role && destination) pair.send?.({ k: "course", id: destination.id });
+};
+$("strike").onclick = () => {
+  if (destination && distanceTo(destination) <= 55 && city.hp(destination) > 0)
+    fire(ids[selected], {
+      x: destination.x,
+      z: destination.z,
+      y: destination.body * 0.58,
+    });
+};
 const ids = book.map((s) => s.id);
 let selected = ids.indexOf("punch-down"),
   screen = "home",
@@ -128,7 +202,7 @@ function cutaway(o) {
     along > 1 &&
     along < camera.zoom + o.w * 0.5 &&
     Math.abs(dx * c - dz * s) < o.w * 0.72 + 1 &&
-    o.h > 2 + along * 0.4
+    o.h > (camera.y || 0) + 2 + along * 0.4
   );
 }
 function target() {
@@ -200,6 +274,11 @@ function showCast(p, origin) {
 }
 function ruin(o) {
   if (Math.hypot(o.x - player.x, o.z - player.z) > 110) return;
+  if (o.monument) {
+    collapses.push({ o, at: t });
+    courseDelay = t + 2.1;
+    music.blast(90, true, true);
+  }
   shards(
     o.x,
     o.body * 0.55,
@@ -225,7 +304,7 @@ function validatePoint(p, origin) {
     arts.has(p.id) &&
     [p.x, p.y, p.z].every(Number.isFinite) &&
     Math.hypot(p.x - origin.x, p.z - origin.z) < 91 &&
-    Math.abs(p.y) < 45
+    Math.abs(p.y) < 100
   );
 }
 function apply(p, who, alreadyShown = false) {
@@ -291,11 +370,11 @@ function apply(p, who, alreadyShown = false) {
   if (!alreadyShown) showCast(p, origin);
   if (role === "host") pair.send?.({ k: "event", p, who, changes, ruins });
 }
-function fire(id = ids[selected]) {
+function fire(id = ids[selected], point) {
   if (screen !== "play" || $("book").open || t - lastCast < 0.18) return;
   lastCast = t;
   if (lesson === 0) lesson = 1;
-  const p = { ...target(), id };
+  const p = { ...(point || target()), id };
   if (role === "guest") {
     const combo = followUp(lastCombo.guest, id, t);
     lastCombo.guest = { id, at: t };
@@ -304,6 +383,8 @@ function fire(id = ids[selected]) {
   } else apply(p, "host");
 }
 function resetCity() {
+  collapses = [];
+  courseDelay = 0;
   lastRitual = null;
   city.damage.clear();
   ruins = 0;
@@ -341,6 +422,14 @@ function start(kind, side = "") {
   Object.assign(mate, { x: 0, z: 0 });
   Object.assign(camera, { x: player.x, z: 0, yaw: 0.48, zoom: 27, shake: 0 });
   resetCity();
+  city.around(player.x, player.z);
+  chooseCourse();
+  flying = false;
+  dashTime = dashReady = 0;
+  player.y = mate.y = camera.y = 0;
+  camera.lift = 0;
+  if (destination && kind === "sandbox")
+    camera.yaw = Math.atan2(player.x - destination.x, player.z - destination.z);
   lesson = 0;
   for (const id of ["home", "over", "lobby"]) visible(id, false);
   visible("hud", true);
@@ -373,6 +462,7 @@ function home() {
   player.x = player.z = 0;
   camera.x = camera.z = 0;
   camera.zoom = 45;
+  camera.lift = camera.y = player.y = 0;
   for (const id of ["hud", "lobby", "over", "exit"]) visible(id, false);
   visible("home", true);
 }
@@ -410,6 +500,26 @@ const pair = new Pair(
     if (m.k === "pos" && Number.isFinite(m.x) && Number.isFinite(m.z)) {
       mate.x = m.x;
       mate.z = m.z;
+      mate.y = Number.isFinite(m.y) ? limit(m.y, 0, 45) : 0;
+    }
+    if (
+      m.k === "course" &&
+      typeof m.id === "string" &&
+      /^-?\d+,-?\d+,1$/.test(m.id)
+    ) {
+      const [a, b] = m.id.split(",").map(Number);
+      if (
+        Number.isSafeInteger(a) &&
+        Number.isSafeInteger(b) &&
+        (a & 7) === 6 &&
+        (b & 7) === 4
+      ) {
+        const o = city.tile(a, b).objects[1];
+        if (city.hp(o) > 0) {
+          destination = o;
+          feedback("Partner marked " + o.monument);
+        }
+      }
     }
     if (role === "host" && m.k === "cast" && t - lastPeerCast >= 0.15) {
       lastPeerCast = t;
@@ -423,7 +533,9 @@ const pair = new Pair(
     if (
       role === "guest" &&
       m.k === "event" &&
-      validatePoint(m.p, m.who === "guest" ? player : mate) &&
+      m.p &&
+      arts.has(m.p.id) &&
+      [m.p.x, m.p.y, m.p.z].every(Number.isFinite) &&
       Array.isArray(m.changes)
     ) {
       if (m.who !== "guest" || m.p.fusion)
@@ -453,7 +565,7 @@ const pair = new Pair(
       visible("invite", true);
     }
   },
-  "sf-hollow-v1-",
+  "sf-hollow-sky-v1-",
 );
 $("host").onclick = () => {
   if (ready) pair.room();
@@ -583,7 +695,7 @@ async function enableMedia() {
             performance.now(),
             video.videoWidth / video.videoHeight,
           );
-          if (id) fire(id);
+          if (id) handleSign(id);
         },
         () => visible("preview", true),
         stream,
@@ -659,6 +771,8 @@ window.addEventListener("keydown", (e) => {
   keys.add(e.code);
   if (e.code === "Space") fire();
   if (e.repeat) return;
+  if (e.code === "KeyE") dash();
+  if (e.code === "KeyF") setFlight(!flying);
   if (e.code === "KeyQ") fire("punch-up");
   if (e.code === "KeyR") fire("punch-down");
   if (e.code === "KeyG") $("book").showModal();
@@ -681,17 +795,58 @@ function move(dt) {
     x = down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft"),
     z = down("KeyS", "ArrowDown") - down("KeyW", "ArrowUp");
   const speed =
-      ((keys.has("ShiftLeft") || keys.has("ShiftRight") ? 36 : 18) * dt) /
+      ((flying
+        ? 53
+        : keys.has("ShiftLeft") || keys.has("ShiftRight")
+          ? 36
+          : 18) *
+        dt) /
       Math.max(1, Math.hypot(x, z)),
     c = Math.cos(camera.yaw),
     s = Math.sin(camera.yaw);
   player.x += (x * c + z * s) * speed;
   player.z += (z * c - x * s) * speed;
+  if (
+    flying &&
+    destination &&
+    city.hp(destination) > 0 &&
+    !x &&
+    !z &&
+    !$("book").open
+  ) {
+    const dx = destination.x - player.x,
+      dz = destination.z - player.z,
+      d = Math.hypot(dx, dz);
+    if (d > 32) {
+      const step = Math.min(d - 32, dt * 51);
+      player.x += (dx / d) * step;
+      player.z += (dz / d) * step;
+      const angle = Math.atan2(-dx, -dz) - camera.yaw;
+      if (!pointer)
+        camera.yaw +=
+          Math.atan2(Math.sin(angle), Math.cos(angle)) *
+          (1 - Math.exp(-dt * 3));
+    }
+  }
+  if (dashTime > 0) {
+    const step = Math.min(dt, dashTime) * 104;
+    dashTime = Math.max(0, dashTime - dt);
+    player.x += dashX * step;
+    player.z += dashZ * step;
+    shards(player.x, player.y + 1.6, player.z, 4, 0x76ffe1, 3);
+  }
+  player.y += ((flying ? 34 : 0) - player.y) * (1 - Math.exp(-dt * 3));
+  if (destination && distanceTo(destination) > 620) {
+    chooseCourse();
+  }
+  const viewLift = mode === "sandbox" ? (flying ? 13 : 5) : 0;
+  camera.lift += (viewLift - camera.lift) * (1 - Math.exp(-dt * 3));
   const blend = 1 - Math.exp(-dt * 12);
+  camera.y += (player.y - camera.y) * blend;
   camera.x += (player.x - camera.x) * blend;
   camera.z += (player.z - camera.z) * blend;
   if (role && t - lastSync > 0.1) {
-    pair.send?.({ k: "pos", x: player.x, z: player.z });
+    pair.send?.({ k: "pos", x: player.x, z: player.z, y: player.y });
     lastSync = t;
   }
   if (lesson === 1 && Math.hypot(player.x, player.z) > 12) lesson = 2;
@@ -742,21 +897,35 @@ function siege(dt) {
     keys.clear();
   }
 }
-function avatar(put, x, z, col, scale = 1) {
-  const h = 1.7 + Math.sin(t * 3 + x) * 0.18;
-  put(
-    1,
-    x,
-    h,
-    z,
-    2.1 * scale,
-    3 * scale,
-    2.1 * scale,
-    0x261629,
-    0,
-    0,
-    t * 0.45,
-  );
+function avatar(put, x, z, col, altitude = 0) {
+  const h = altitude + 1.7 + Math.sin(t * 3 + x) * 0.18;
+  if (altitude > 1) {
+    for (const side of [-1, 1]) {
+      line(
+        put,
+        x,
+        h + 1,
+        z,
+        x + side * 3,
+        h + 2 + Math.sin(t * 5) * 0.5,
+        z + 1,
+        0.36,
+        col,
+      );
+      line(
+        put,
+        x + side * 3,
+        h + 2 + Math.sin(t * 5) * 0.5,
+        z + 1,
+        x + side * 5,
+        h + 0.5,
+        z + 2,
+        0.18,
+        col,
+      );
+    }
+  }
+  put(1, x, h, z, 2.1, 3, 2.1, 0x261629, 0, 0, t * 0.45);
   put(2, x, h + 1.55, z, 1.5, 1.75, 1.5, col, 0.8);
   for (const side of [-1, 1])
     put(
@@ -1039,8 +1208,38 @@ function magic(put, b) {
 }
 function draw(put) {
   city.draw(put, cutaway);
-  avatar(put, player.x, player.z, 0x98fff0);
-  if (role) avatar(put, mate.x, mate.z, 0xffb459);
+  for (const { o, at } of collapses) {
+    const f = limit((t - at) / 2, 0, 1),
+      a = f * f * 0.8;
+    architecture(
+      (mesh, x, y, z, sx, sy, sz, col, glow, rx = 0, ry = 0, rz = 0) => {
+        put(
+          mesh,
+          x + y * Math.sin(a),
+          Math.max(-15, y * Math.cos(a) - o.body * f * f * 0.8),
+          z,
+          sx,
+          sy,
+          sz,
+          col,
+          glow,
+          rx,
+          ry,
+          rz - a,
+        );
+      },
+      o,
+      false,
+      1,
+    );
+  }
+  collapses = collapses.filter((c) => t - c.at < 2);
+  if (screen === "play" && destination && city.hp(destination) > 0) {
+    const o = destination;
+    put(4, o.x, o.h + 5 + Math.sin(t * 2), o.z, 9, 9, 3, 0xffd89b, 1, 1.1, t);
+  }
+  avatar(put, player.x, player.z, 0x98fff0, player.y);
+  if (role) avatar(put, mate.x, mate.z, 0xffb459, mate.y);
   if (mode === "siege") {
     const col = shield > t ? 0x88ffee : 0xff5881;
     put(2, 0, 4 + Math.sin(t * 2) * 0.45, 0, 4, 6, 4, col, 0.95, 0, t);
@@ -1162,14 +1361,36 @@ function frame(now) {
             Math.round(Math.hypot(player.x - mate.x, player.z - mate.z)) +
             " m"
           : "Q rising fist · R ground slam · G grimoire";
+    if (!destination || (!city.hp(destination) && t >= courseDelay))
+      chooseCourse();
+    const goal = destination,
+      dist = goal ? distanceTo(goal) : Infinity;
+    const bearing = goal
+      ? Math.atan2(goal.x - player.x, player.z - goal.z) + camera.yaw
+      : 0;
+    const arrow = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"][
+      ((Math.round(bearing / (Math.PI / 4)) % 8) + 8) % 8
+    ];
+    $("beacon").textContent = goal
+      ? arrow + " " + goal.monument + " · " + Math.round(dist) + " m"
+      : "Horizon clear";
+    $("integrity").textContent = goal
+      ? city.hp(goal) === 0
+        ? "LANDMARK COLLAPSED"
+        : Math.round((city.hp(goal) / goal.max) * 100) +
+          "% core · " +
+          (flying ? "Airborne" : "Grounded")
+      : "";
+    $("fly").textContent = flying ? "Land · F" : "Fly · F";
+    $("strike").disabled = !goal || dist > 55 || city.hp(goal) <= 0;
     $("guide").textContent =
       lesson === 0
-        ? "Aim at a roof. Punch down or click to break it."
+        ? "Thumbs up to fly · open-hand swipe to dash · thumbs down to land"
         : lesson === 1
-          ? "Now move past the rubble · WASD or arrows"
+          ? "Thumbs up to fly toward the marker · swipe to dash"
           : role
             ? "Aim together. Cast within two seconds to summon an eclipse."
-            : "Try Q then R for an aerial combo · Shift to sprint";
+            : "Thumbs up flies · thumbs down lands · open-hand swipe dashes";
     if (t > lastTip) $("impact").textContent = "";
   }
   requestAnimationFrame(frame);
