@@ -4,6 +4,8 @@ Petualangan browser gratis untuk satu atau dua pemain. Burung kertas memungut se
 
 ## Memainkan satu putaran
 
+**Rift Arcade** (`rift.html`) berisi empat trial solo gratis. Di **Moonblade Dojo**, tebas spirit dengan sapuan kursor. Di **Mirror Sovereign**, pantulkan proyektil untuk membuka topeng. **Echo Shrine** meminta pemain mengulang melodi mantra, sedangkan **Starfall Weaver** meminta mereka menyambungkan bintang sesuai urutan. Space menebas, W memanggil Ward, dan E mengeluarkan Nova. Panah memilih target. **Speak spells** memakai pengenalan suara bahasa Inggris dari browser jika tersedia. Semua trial juga mendukung tombol layar. Room co-op tetap tersedia di **Play together** pada halaman utama.
+
 **Flight school** mengajarkan terbang, mengirim pulse, menahan cubitan dan melepas phoenix dengan burung pemandu. Latihan muncul saat pertama kali memilih solo, bisa dilewati, dan bisa diulang dari judul atau dari lobi lewat **Practice the duet**. Setelah **Use hand** aktif, pojok layar menampilkan kamera lokal, 21 titik tiap tangan, dan status cubitan.
 
 1. Buka `/shadow-foundry/` dari galeri di browser yang mendukung WebGPU. Pilih **Fly solo** atau **Play together**.

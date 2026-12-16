@@ -1,4 +1,4 @@
-export async function openStage(canvas, onLost) {
+export async function openStage(canvas, onLost, shaderPath="coast.wgsl?v=phoenix") {
   if (!navigator.gpu)
     throw Error(
       "WebGPU is unavailable. Open this page in a recent Edge or Chrome with graphics acceleration enabled.",
@@ -12,7 +12,7 @@ export async function openStage(canvas, onLost) {
   device.lost.then(onLost);
   const ctx = canvas.getContext("webgpu"),
     format = navigator.gpu.getPreferredCanvasFormat();
-  const response = await fetch("coast.wgsl?v=phoenix");
+  const response = await fetch(shaderPath);
   if (!response.ok)
     throw Error("The coast could not load. Reload to try again.");
   const module = device.createShaderModule({ code: await response.text() });

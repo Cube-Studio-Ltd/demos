@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#171329" />
+    <title>Rift Arcade · Shadow Foundry</title>
+    <link rel="stylesheet" href="rift.css" />
+    <script type="module" src="rift.js"></script>
+  </head>
+  <body>
+    <canvas id="world" aria-hidden="true"></canvas
+    ><canvas id="arena" aria-label="Spell arena"></canvas>
+    <header>
+      <a href="./">← Shadow Foundry</a>
+      <div>
+        <button id="mute">Sound on</button
+        ><button id="pause" hidden>Pause</button>
+      </div>
+    </header>
+    <main id="menu">
+      <small>SHADOW FOUNDRY / ARCADE</small>
+      <h1>Rift <i>Arcade</i></h1>
+      <p>Pick a trial. Tear the night open.</p>
+      <div id="trials"></div>
+      <span id="load" role="status">Opening the rift…</span>
+    </main>
+    <section id="hud" hidden>
+      <div class="strip">
+        <div><small id="title"></small><strong id="objective"></strong></div>
+        <div id="hearts"></div>
+      </div>
+      <div id="call"></div>
+      <div class="bottom">
+        <div>
+          <span id="guide"></span>
+          <div class="actions">
+            <button id="blade">Slash · Space</button
+            ><button id="ward">Ward · W</button
+            ><button id="nova">Nova · E</button>
+          </div>
+        </div>
+        <div class="settings">
+          <button id="voice">Speak spells</button
+          ><button id="hand">Use hand</button>
+        </div>
+      </div>
+      <div id="msg" role="status"></div>
+    </section>
+    <div id="panel" hidden>
+      <small id="eyebrow"></small>
+      <h2 id="headline"></h2>
+      <p id="report"></p>
+      <div class="actions">
+        <button id="primary"></button><button id="return">Choose trial</button>
+      </div>
+    </div>
+    <figure id="preview" hidden>
+      <video muted playsinline id="cam"></video><canvas id="bones"></canvas>
+    </figure>
+  </body>
+</html>
