@@ -90,6 +90,36 @@ export class Score {
         );
     }
   }
+  fracture(stage) {
+    if (stage === "prime") {
+      this.hiss(0.13, 0.45, 5900);
+      this.tone(162, 46, 0.28, 0.52);
+      for (const freq of [660, 982, 1480])
+        this.tone(freq, freq * 1.24, 0.58, 0.12, "triangle");
+      return;
+    }
+    if (stage === 0) {
+      this.tone(510, 1260, 0.17, 0.19, "sawtooth");
+      this.tone(152, 26, 1.05, 0.94, "sine", 0.1);
+      this.tone(75, 37, 0.87, 0.65, "triangle", 0.23);
+      this.hiss(0.76, 0.64, 6900);
+      for (let i = 0; i < 5; i++)
+        this.tone(
+          1700 - i * 170,
+          310 + i * 55,
+          0.42,
+          0.13,
+          "triangle",
+          0.08 * i,
+        );
+      return;
+    }
+    const root = [0, 110, 86, 66][stage];
+    this.tone(root, 25, 0.48 + stage * 0.12, 0.74);
+    this.hiss(0.16 + stage * 0.08, 0.45, 3800 - stage * 540);
+    this.tone(root * 4, root, 0.34, 0.18, "sawtooth", 0.06);
+    if (stage === 3) this.tone(54, 28, 1.25, 0.55, "sine", 0.23);
+  }
   tick(intensity) {
     if (!this.ctx || this.ctx.state !== "running") return;
     const t = this.ctx.currentTime;

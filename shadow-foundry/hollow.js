@@ -1,6 +1,14 @@
 import { renderer } from "./hollow-render.js?v=freeflight";
 import { City, district, architecture } from "./hollow-world.mjs?v=skyroads";
-import { Score } from "./hollow-audio.js";
+import { Score } from "./hollow-audio.js?v=corebreak";
+import {
+  coreHeight,
+  coreRadius,
+  linkSeconds,
+  coreEntry,
+  crossImpact,
+  waveRadii,
+} from "./fracture.mjs";
 import { Pair } from "./link.js?v=hollow";
 import { Wings, paintHands } from "./stage.js?v=hollow";
 import { book, HandSigns } from "./signs.mjs?v=freeflight";
@@ -20,6 +28,11 @@ const aim = { u: 0.5, v: 0.52 },
 const ceiling = 125,
   burstSpeed = 128,
   burstDuration = 0.29;
+const charges = new Map();
+let arrivals = [],
+  aftershocks = [],
+  fractures = [],
+  airBurst = false;
 let desiredHeight = 0,
   wakes = [],
   cruising = false;
@@ -43,7 +56,8 @@ function distanceTo(o) {
   return Math.hypot(o.x - player.x, o.z - player.z);
 }
 function setFlight(on) {
-  if (screen !== "play" || $("book").open || on === flying) return;
+  if (screen !== "play" || $("book").open || on === flying || dashTime > 0)
+    return;
   flying = on;
   desiredHeight = on ? Math.max(player.y, 14) : 0;
   cruising = false;
@@ -54,6 +68,7 @@ function setFlight(on) {
 function dash(dx = 0, dz = -1) {
   if (screen !== "play" || $("book").open || t < dashReady) return;
   dashReady = t + 0.72;
+  airBurst = flying;
   dashTime = flying ? burstDuration : 0.24;
   const c = Math.cos(camera.yaw),
     s = Math.sin(camera.yaw);
@@ -68,11 +83,156 @@ function dash(dx = 0, dz = -1) {
       dz: dashZ,
     };
     addWake(wake, 0x76ffed);
+    if (role !== "guest") queueImpact(wake, "host");
     if (role) pair.send?.({ k: "wake", ...wake });
     if (!reduced) camera.boost = 1;
     music.tone(330, 83, 0.32, 0.23, "sawtooth");
   }
   music.hiss(0.18, 0.35, 5400);
+}
+function queueImpact(wake, who) {
+  // Use the pilot's district even when the partner is far outside our render area.
+  const reach = burstSpeed * burstDuration;
+  const nearby = city.targets(wake.x, wake.z, reach + coreRadius);
+  for (const o of nearby) {
+    if (!o.monument) continue;
+    const entry = coreEntry(o, wake, reach);
+    if (entry)
+      arrivals.push({
+        o,
+        id: o.id,
+        who,
+        dx: wake.dx,
+        dz: wake.dz,
+        ...entry,
+        at: t + entry.distance / burstSpeed,
+      });
+  }
+}
+function objectById(id) {
+  if (typeof id !== "string" || !/^[-]?\d+,[-]?\d+,[0-3]$/.test(id))
+    return null;
+  const [a, b, i] = id.split(",").map(Number);
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) return null;
+  return city.tile(a, b).objects[i];
+}
+function presentBreak(o, stage, items, who) {
+  const hit = t;
+  if (stage === "prime") charges.set(o.id, { ...who, at: hit });
+  else charges.delete(o.id);
+  if (distanceTo(o) > 145) return;
+  if (stage === "prime" && role) destination = o;
+  music.fracture(stage);
+  heat = stage === "prime" ? Math.min(1, heat + 0.3) : 1;
+  const y = coreHeight(o),
+    prime = stage === "prime";
+  if (prime || stage === 0) {
+    shards(
+      o.x,
+      y,
+      o.z,
+      prime ? 32 : 112,
+      prime ? 0x85ffee : 0xffc87d,
+      prime ? 12 : 23,
+    );
+    feedback(
+      prime
+        ? role
+          ? "Core cracked · cross from another side!"
+          : "Core impact"
+        : "STARFALL RUPTURE",
+    );
+  } else
+    feedback("Aftershock " + stage + " / 3 · " + items.length + " buildings");
+  camera.shake = Math.max(
+    camera.shake,
+    reduced ? 0 : prime ? 0.25 : stage === 0 ? 1.15 : 0.64,
+  );
+  fractures.push({ o, stage, items, at: hit });
+}
+function emitBreak(o, stage, objects, who = null) {
+  const changed = [];
+  for (const item of objects) {
+    if (city.hp(item) <= 0) continue;
+    const hp =
+      stage === "prime"
+        ? role
+          ? Math.max(1, city.hp(item) - 3)
+          : Math.max(0, city.hp(item) - 3)
+        : 0;
+    city.damage.set(item.id, hp);
+    changed.push([item.id, hp]);
+    if (!hp) {
+      ruins++;
+      ruin(item, false);
+      if (!item.monument && distanceTo(item) < 110)
+        collapses.push({ o: item, at: t });
+    }
+  }
+  presentBreak(o, stage, objects, who);
+  if (role === "host")
+    pair.send?.({ k: "fracture", core: o.id, stage, changed, who, ruins });
+}
+function tickBreaks() {
+  for (const [id, c] of charges)
+    if (t - c.at > linkSeconds || city.damage.get(id) === 0) charges.delete(id);
+  if (role === "guest") return;
+  arrivals.sort((a, b) => a.at - b.at);
+  while (arrivals.length && arrivals[0].at <= t) {
+    const hit = arrivals.shift(),
+      o = hit.o;
+    if (!city.hp(o)) continue;
+    if (role && crossImpact(charges.get(o.id), hit, t)) {
+      emitBreak(o, 0, [o]);
+      waveRadii.forEach((r, i) =>
+        aftershocks.push({
+          o,
+          r,
+          inner: waveRadii[i - 1] || 0,
+          stage: i + 1,
+          at: t + 0.4 + i * 0.52,
+        }),
+      );
+    } else {
+      const { id, who, dx, dz, sideX, sideZ } = hit;
+      emitBreak(o, "prime", [o], { id, who, dx, dz, sideX, sideZ });
+    }
+  }
+  aftershocks = aftershocks.filter((w) => {
+    if (w.at > t) return true;
+    const objects = city
+      .targets(w.o.x, w.o.z, w.r)
+      .filter(
+        (b) => !b.monument && Math.hypot(b.x - w.o.x, b.z - w.o.z) > w.inner,
+      );
+    emitBreak(w.o, w.stage, objects);
+    return false;
+  });
+}
+function receiveBreak(m) {
+  if (
+    !["prime", 0, 1, 2, 3].includes(m.stage) ||
+    !Array.isArray(m.changed) ||
+    m.changed.length > 128
+  )
+    return;
+  const core = objectById(m.core);
+  if (!core?.monument) return;
+  const objects = [];
+  for (const row of m.changed) {
+    if (!Array.isArray(row)) continue;
+    const [id, hp] = row,
+      o = objectById(id);
+    if (!o || !Number.isInteger(hp) || hp < 0 || hp > o.max) continue;
+    if (!hp && city.hp(o) > 0) {
+      ruin(o, false);
+      if (!o.monument && distanceTo(o) < 110) collapses.push({ o, at: t });
+    }
+    city.damage.set(id, hp);
+    objects.push(o);
+  }
+  ruins = m.ruins;
+  presentBreak(core, m.stage, objects, m.who);
 }
 function handleSign(id) {
   if (screen !== "play" || $("book").open) return;
@@ -297,12 +457,12 @@ function showCast(p, origin) {
   );
   feedback(p.combo || arts.get(p.id).name);
 }
-function ruin(o) {
+function ruin(o, coreSound = true) {
   if (Math.hypot(o.x - player.x, o.z - player.z) > 110) return;
   if (o.monument) {
     collapses.push({ o, at: t });
     courseDelay = t + 2.1;
-    music.blast(90, true, true);
+    if (coreSound) music.blast(90, true, true);
   }
   shards(
     o.x,
@@ -407,6 +567,12 @@ function fire(id = ids[selected], point) {
   } else apply(p, "host");
 }
 function resetCity() {
+  charges.clear();
+  arrivals = [];
+  aftershocks = [];
+  fractures = [];
+  airBurst = false;
+  dashTime = 0;
   collapses = [];
   courseDelay = 0;
   lastRitual = null;
@@ -538,6 +704,12 @@ const pair = new Pair(
       Math.abs(Math.hypot(m.dx, m.dz) - 1) < 0.01
     ) {
       addWake(m, 0xffb85b);
+      if (
+        role === "host" &&
+        Math.hypot(m.x - mate.x, m.z - mate.z) < 30 &&
+        Math.abs(m.y - mate.y) < 20
+      )
+        queueImpact(m, "guest");
     }
     if (
       m.k === "course" &&
@@ -562,6 +734,7 @@ const pair = new Pair(
       lastPeerCast = t;
       apply(m.p, "guest");
     }
+    if (role === "guest" && m.k === "fracture") receiveBreak(m);
     if (role === "host" && m.k === "request-reset") rebuild();
     if (role === "guest" && m.k === "reset") {
       resetCity();
@@ -602,7 +775,7 @@ const pair = new Pair(
       visible("invite", true);
     }
   },
-  "sf-hollow-flight-v2-",
+  "sf-hollow-rupture-v1-",
 );
 $("host").onclick = () => {
   if (ready) pair.room();
@@ -874,8 +1047,9 @@ function move(dt) {
     player.x += (x * c + forward * s) * speed;
     player.z += (forward * c - x * s) * speed;
   }
-  player.y +=
-    ((flying ? desiredHeight : 0) - player.y) * (1 - Math.exp(-dt * 6));
+  if (!(airBurst && dashTime > 0))
+    player.y +=
+      ((flying ? desiredHeight : 0) - player.y) * (1 - Math.exp(-dt * 6));
   camera.boost = Math.max(0, (camera.boost || 0) - dt * 2.4);
   const viewLift = mode === "sandbox" ? (flying ? 13 : 5) : 0;
   camera.lift += (viewLift - camera.lift) * (1 - Math.exp(-dt * 3));
@@ -1245,6 +1419,141 @@ function magic(put, b) {
 }
 function draw(put) {
   city.draw(put, cutaway);
+  if (screen === "play") {
+    for (const o of city.beacons) {
+      if (!city.hp(o) || distanceTo(o) > 175) continue;
+      const y = coreHeight(o),
+        armed = charges.has(o.id),
+        col = armed ? 0xff668f : 0x8cfff0;
+      put(
+        2,
+        o.x,
+        y,
+        o.z,
+        armed ? 12 : 8,
+        armed ? 14 : 9,
+        armed ? 12 : 8,
+        col,
+        1,
+        0,
+        t,
+      );
+      if (armed && role) {
+        const charge = charges.get(o.id),
+          sx = charge.sideX,
+          sz = charge.sideZ;
+        const entryX = o.x - sx * 25,
+          entryZ = o.z - sz * 25;
+        put(
+          4,
+          entryX,
+          y,
+          entryZ,
+          12,
+          12,
+          3,
+          0xffd17b,
+          1,
+          0,
+          Math.atan2(sx, sz),
+        );
+        for (let k = 0; k < 3; k++) {
+          const d = 11 + ((k * 4 + t * 8) % 12);
+          put(2, o.x - sx * d, y, o.z - sz * d, 0.85, 0.85, 0.85, 0xffedb3, 1);
+        }
+      }
+      for (let j = 0; j < 2; j++)
+        put(
+          4,
+          o.x,
+          y,
+          o.z,
+          2 * coreRadius,
+          2 * coreRadius,
+          2,
+          col,
+          0.95,
+          1 + j * 0.8,
+          t * (j ? -0.85 : 0.75),
+        );
+    }
+    fractures = fractures.filter((f) => t - f.at < 1.35);
+    for (const f of fractures) {
+      const { o, stage } = f,
+        age = t - f.at,
+        fade = Math.max(0, 1 - age / 1.35),
+        y = coreHeight(o);
+      if (stage === "prime" || stage === 0) {
+        const big = stage === 0,
+          span = (big ? 44 : 15) * Math.min(1, age * 2.6) + 4;
+        for (let i = 0; i < 3; i++)
+          put(
+            4,
+            o.x,
+            y,
+            o.z,
+            span,
+            span,
+            2 * fade + 0.2,
+            i === 1 ? 0xffcc71 : 0x9bfff0,
+            1,
+            i * 0.85 + age,
+            i + age,
+          );
+        if (big)
+          for (let i = 0; i < 10; i++) {
+            const a = (i * tau) / 10,
+              r = span * 0.7,
+              X = o.x + Math.cos(a) * r,
+              Z = o.z + Math.sin(a) * r,
+              Y = y * (1 - Math.min(1, age * 2));
+            line(put, o.x, y, o.z, X, Y + 4, Z, fade * 0.55, 0xffcf86);
+            line(
+              put,
+              X,
+              Y + 4,
+              Z,
+              X + Math.sin(a) * 4,
+              Y,
+              Z + Math.cos(a) * 4,
+              fade * 0.8,
+              0xf789ef,
+            );
+          }
+      } else {
+        const radius = waveRadii[stage - 1] * Math.min(1, age * 2.6);
+        put(
+          4,
+          o.x,
+          0.7,
+          o.z,
+          2 * radius,
+          2 * radius,
+          3,
+          0xffcb74,
+          1,
+          Math.PI / 2,
+        );
+        for (const b of f.items) {
+          const mx = (o.x + b.x) * 0.5 + Math.sin(b.x) * 3,
+            mz = (o.z + b.z) * 0.5,
+            my = Math.max(4, y * (0.45 - stage * 0.1));
+          line(
+            put,
+            o.x,
+            y / (stage + 1),
+            o.z,
+            mx,
+            my,
+            mz,
+            0.62 * fade,
+            0xff83db,
+          );
+          line(put, mx, my, mz, b.x, b.body * 0.65, b.z, 0.46 * fade, 0xffde8c);
+        }
+      }
+    }
+  }
   for (const { o, at } of collapses) {
     const f = limit((t - at) / 2, 0, 1),
       a = f * f * 0.8;
@@ -1387,6 +1696,7 @@ function frame(now) {
   heat = Math.max(0, heat - dt * 0.13);
   if (screen === "play") {
     move(dt);
+    tickBreaks();
     if (mode === "siege") siege(dt);
     music.tick(Math.max(heat, Math.min(0.92, foes.length / 13)));
   } else if (screen === "home" && !reduced) camera.yaw += dt * 0.06;
@@ -1459,6 +1769,20 @@ function frame(now) {
               "°"
             : "Grounded")
       : "";
+    const charge = goal && charges.get(goal.id);
+    $("duocore").textContent =
+      role && goal && city.hp(goal) > 0
+        ? charge
+          ? "CORE CRACKED · " +
+            Math.max(0, linkSeconds - t + charge.at).toFixed(1) +
+            "s · " +
+            (charge.who === role
+              ? "Partner strikes next"
+              : "Gold ring → dash into core")
+          : "Cross-dash · core altitude " +
+            Math.round(coreHeight(goal) - 1.8) +
+            " m"
+        : "";
     $("fly").textContent = flying ? "Land · F" : "Fly · F";
     $("strike").disabled = !goal || dist > 55 || city.hp(goal) <= 0;
     $("guide").textContent = flying
