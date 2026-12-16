@@ -1,14 +1,14 @@
 import { renderer } from "./hollow-render.js?v=freeflight";
-import { City, district, architecture } from "./hollow-world.mjs?v=skyroads";
-import { Score } from "./hollow-audio.js?v=corebreak";
+import { City, district, architecture } from "./hollow-world.mjs?v=reactions";
+import { Score } from "./hollow-audio.js?v=reactions";
 import {
   coreHeight,
   coreRadius,
   linkSeconds,
   coreEntry,
   crossImpact,
-  waveRadii,
 } from "./fracture.mjs";
+import { reactions, reactionPlan, drawReaction } from "./reactions.mjs";
 import { Pair } from "./link.js?v=hollow";
 import { Wings, paintHands } from "./stage.js?v=hollow";
 import { book, HandSigns } from "./signs.mjs?v=freeflight";
@@ -28,7 +28,9 @@ const aim = { u: 0.5, v: 0.52 },
 const ceiling = 125,
   burstSpeed = 128,
   burstDuration = 0.29;
-const charges = new Map();
+const charges = new Map(),
+  lifts = new Map(),
+  reacting = new Set();
 let arrivals = [],
   aftershocks = [],
   fractures = [],
@@ -116,42 +118,102 @@ function objectById(id) {
   if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) return null;
   return city.tile(a, b).objects[i];
 }
-function presentBreak(o, stage, items, who) {
-  const hit = t;
-  if (stage === "prime") charges.set(o.id, { ...who, at: hit });
+function presentBreak(o, stage, items, who, focus = null, preview = []) {
+  const hit = t,
+    prime = stage === "prime",
+    profile = reactions[o.monument],
+    gravity = o.monument === "Eclipse Orrery";
+  if (prime) charges.set(o.id, { ...who, at: hit });
   else charges.delete(o.id);
-  if (distanceTo(o) > 145) return;
-  if (stage === "prime" && role) destination = o;
-  music.fracture(stage);
-  heat = stage === "prime" ? Math.min(1, heat + 0.3) : 1;
-  const y = coreHeight(o),
-    prime = stage === "prime";
-  if (prime || stage === 0) {
+  if (gravity && stage === 0) {
+    reacting.add(o.id);
+    for (const b of preview) lifts.set(b.id, { core: o, at: t });
+  }
+  if (gravity && stage === 2) {
+    reacting.delete(o.id);
+    for (const [id, l] of lifts) if (l.core.id === o.id) lifts.delete(id);
+  }
+  if (
+    distanceTo(o) > 150 &&
+    (!focus || distanceTo(focus) > 130) &&
+    items.every((b) => distanceTo(b) > 120)
+  )
+    return;
+  if (prime && role) destination = o;
+  music.fracture(stage, o.monument);
+  heat = prime ? Math.min(1, heat + 0.3) : 1;
+  const epicenter =
+    focus && !prime && stage > 0 && o.monument === "Crown of Embers"
+      ? focus
+      : o;
+  if (prime || stage === 0 || (gravity && stage === 2)) {
     shards(
-      o.x,
-      y,
-      o.z,
-      prime ? 32 : 112,
-      prime ? 0x85ffee : 0xffc87d,
-      prime ? 12 : 23,
+      epicenter.x,
+      coreHeight(o),
+      epicenter.z,
+      prime || (gravity && stage === 0) ? 22 : 90,
+      prime ? 0x85ffee : profile.color,
+      gravity && stage === 2 ? 28 : 11,
     );
     feedback(
       prime
         ? role
           ? "Core cracked · cross from another side!"
           : "Core impact"
-        : "STARFALL RUPTURE",
+        : stage === 0
+          ? profile.name
+          : "Event Horizon · release",
     );
   } else
-    feedback("Aftershock " + stage + " / 3 · " + items.length + " buildings");
+    feedback(
+      o.monument === "Choir Gate"
+        ? "Thunder Choir · relay " + stage
+        : o.monument === "Crown of Embers"
+          ? "Cinder Rain · impact " + stage
+          : stage === 1
+            ? "Event Horizon · compression"
+            : "Event Horizon · shockwave",
+    );
   camera.shake = Math.max(
     camera.shake,
-    reduced ? 0 : prime ? 0.25 : stage === 0 ? 1.15 : 0.64,
+    reduced
+      ? 0
+      : prime
+        ? 0.22
+        : gravity && stage === 2
+          ? 1.35
+          : o.monument === "Choir Gate"
+            ? 0.26
+            : 0.62,
   );
-  fractures.push({ o, stage, items, at: hit });
+  fractures.push({
+    o,
+    stage,
+    items,
+    at: hit,
+    focus,
+    preview,
+    life:
+      stage === 0
+        ? gravity
+          ? 1.72
+          : o.monument === "Crown of Embers"
+            ? 2.11
+            : 1
+        : 1.35,
+  });
 }
-function emitBreak(o, stage, objects, who = null) {
-  const changed = [];
+function destroyForReaction(core, item, stage) {
+  // The orrery has already drawn these structures into its center.
+  if (core.monument === "Eclipse Orrery" && stage === 2 && item.id !== core.id)
+    return;
+  ruin(item, false);
+  if (!item.monument && distanceTo(item) < 110)
+    collapses.push({ o: item, at: t });
+}
+function emitBreak(o, stage, objects, who = null, focus = null, preview = []) {
+  const changed = [],
+    items = [];
   for (const item of objects) {
     if (city.hp(item) <= 0) continue;
     const hp =
@@ -162,16 +224,24 @@ function emitBreak(o, stage, objects, who = null) {
         : 0;
     city.damage.set(item.id, hp);
     changed.push([item.id, hp]);
+    items.push(item);
     if (!hp) {
       ruins++;
-      ruin(item, false);
-      if (!item.monument && distanceTo(item) < 110)
-        collapses.push({ o: item, at: t });
+      destroyForReaction(o, item, stage);
     }
   }
-  presentBreak(o, stage, objects, who);
+  presentBreak(o, stage, items, who, focus, preview);
   if (role === "host")
-    pair.send?.({ k: "fracture", core: o.id, stage, changed, who, ruins });
+    pair.send?.({
+      k: "fracture",
+      core: o.id,
+      stage,
+      changed,
+      who,
+      ruins,
+      focus: focus?.id,
+      preview: preview.map((b) => b.id),
+    });
 }
 function tickBreaks() {
   for (const [id, c] of charges)
@@ -181,18 +251,13 @@ function tickBreaks() {
   while (arrivals.length && arrivals[0].at <= t) {
     const hit = arrivals.shift(),
       o = hit.o;
-    if (!city.hp(o)) continue;
+    if (!city.hp(o) || reacting.has(o.id)) continue;
     if (role && crossImpact(charges.get(o.id), hit, t)) {
-      emitBreak(o, 0, [o]);
-      waveRadii.forEach((r, i) =>
-        aftershocks.push({
-          o,
-          r,
-          inner: waveRadii[i - 1] || 0,
-          stage: i + 1,
-          at: t + 0.4 + i * 0.52,
-        }),
-      );
+      reactionPlan(o, city, hit).forEach((step, stage) => {
+        if (stage === 0)
+          emitBreak(o, 0, step.objects, null, step.focus, step.preview);
+        else aftershocks.push({ o, ...step, stage, at: t + step.delay });
+      });
     } else {
       const { id, who, dx, dz, sideX, sideZ } = hit;
       emitBreak(o, "prime", [o], { id, who, dx, dz, sideX, sideZ });
@@ -200,24 +265,20 @@ function tickBreaks() {
   }
   aftershocks = aftershocks.filter((w) => {
     if (w.at > t) return true;
-    const objects = city
-      .targets(w.o.x, w.o.z, w.r)
-      .filter(
-        (b) => !b.monument && Math.hypot(b.x - w.o.x, b.z - w.o.z) > w.inner,
-      );
-    emitBreak(w.o, w.stage, objects);
+    emitBreak(w.o, w.stage, w.objects, null, w.focus);
     return false;
   });
 }
 function receiveBreak(m) {
   if (
-    !["prime", 0, 1, 2, 3].includes(m.stage) ||
+    (m.stage !== "prime" &&
+      (!Number.isInteger(m.stage) || m.stage < 0 || m.stage > 9)) ||
     !Array.isArray(m.changed) ||
     m.changed.length > 128
   )
     return;
   const core = objectById(m.core);
-  if (!core?.monument) return;
+  if (!core?.monument || m.stage > reactions[core.monument].last) return;
   const objects = [];
   for (const row of m.changed) {
     if (!Array.isArray(row)) continue;
@@ -225,14 +286,16 @@ function receiveBreak(m) {
       o = objectById(id);
     if (!o || !Number.isInteger(hp) || hp < 0 || hp > o.max) continue;
     if (!hp && city.hp(o) > 0) {
-      ruin(o, false);
-      if (!o.monument && distanceTo(o) < 110) collapses.push({ o, at: t });
+      destroyForReaction(core, o, m.stage);
     }
     city.damage.set(id, hp);
     objects.push(o);
   }
   ruins = m.ruins;
-  presentBreak(core, m.stage, objects, m.who);
+  const preview = Array.isArray(m.preview)
+    ? m.preview.slice(0, 64).map(objectById).filter(Boolean)
+    : [];
+  presentBreak(core, m.stage, objects, m.who, objectById(m.focus), preview);
 }
 function handleSign(id) {
   if (screen !== "play" || $("book").open) return;
@@ -392,7 +455,7 @@ function cutaway(o) {
 }
 function target() {
   const candidates = city.near
-    .filter((o) => city.hp(o) > 0 && !cutaway(o))
+    .filter((o) => city.hp(o) > 0 && !lifts.has(o.id) && !cutaway(o))
     .concat(foes.map((e) => ({ ...e, w: 2.7, d: 2.7, h: 4 })));
   const hit = gpu.sight(aim.u, aim.v, candidates) || gpu.pick(aim.u, aim.v);
   if (hit && Math.hypot(hit.x - player.x, hit.z - player.z) < 85)
@@ -529,6 +592,7 @@ function apply(p, who, alreadyShown = false) {
   if (shape === "prism") focus = t + 2;
   const changes = [];
   for (const o of hits) {
+    if (reacting.has(o.id) || lifts.has(o.id)) continue;
     const v = Math.max(0, city.hp(o) - power);
     city.damage.set(o.id, v);
     changes.push([o.id, v]);
@@ -567,6 +631,8 @@ function fire(id = ids[selected], point) {
   } else apply(p, "host");
 }
 function resetCity() {
+  lifts.clear();
+  reacting.clear();
   charges.clear();
   arrivals = [];
   aftershocks = [];
@@ -775,7 +841,7 @@ const pair = new Pair(
       visible("invite", true);
     }
   },
-  "sf-hollow-rupture-v1-",
+  "sf-hollow-reactions-v1-",
 );
 $("host").onclick = () => {
   if (ready) pair.room();
@@ -1418,13 +1484,47 @@ function magic(put, b) {
   }
 }
 function draw(put) {
-  city.draw(put, cutaway);
+  city.draw(put, cutaway, (b, draw) => {
+    const lift = lifts.get(b.id);
+    if (!lift) return false;
+    const u = limit((t - lift.at) / 1.72, 0, 1),
+      k = u * u,
+      core = lift.core;
+    const dx = b.x - core.x,
+      dz = b.z - core.z,
+      a = k * 1.55;
+    const x = core.x + (dx * Math.cos(a) - dz * Math.sin(a)) * (1 - k),
+      z = core.z + (dx * Math.sin(a) + dz * Math.cos(a)) * (1 - k);
+    const scale = 1 - 0.92 * k;
+    architecture(
+      (mesh, X, Y, Z, sx, sy, sz, col, glow, rx = 0, ry = 0, rz = 0) => {
+        draw(
+          mesh,
+          x + (X - b.x) * scale,
+          Y * scale + coreHeight(core) * k,
+          z + (Z - b.z) * scale,
+          sx * scale,
+          sy * scale,
+          sz * scale,
+          col,
+          glow,
+          rx,
+          ry + a,
+          rz + u * 0.35,
+        );
+      },
+      b,
+      true,
+      city.hp(b),
+    );
+    return true;
+  });
   if (screen === "play") {
     for (const o of city.beacons) {
       if (!city.hp(o) || distanceTo(o) > 175) continue;
       const y = coreHeight(o),
         armed = charges.has(o.id),
-        col = armed ? 0xff668f : 0x8cfff0;
+        col = armed ? 0xff668f : reactions[o.monument].color;
       put(
         2,
         o.x,
@@ -1438,6 +1538,51 @@ function draw(put) {
         0,
         t,
       );
+      // Each core gives a glimpse of its behavior before the pilots commit.
+      if (!armed && !reacting.has(o.id)) {
+        for (let i = 0; i < 3; i++) {
+          const phase = t * 0.85 + (i * tau) / 3;
+          if (o.monument === "Eclipse Orrery") {
+            put(
+              2,
+              o.x + Math.cos(phase) * 10,
+              y + Math.sin(phase) * 3,
+              o.z + Math.sin(phase) * 8,
+              2,
+              2,
+              2,
+              col,
+              0.95,
+            );
+          } else if (o.monument === "Choir Gate") {
+            const pulse = Math.max(0, Math.cos(phase * 2)) ** 7;
+            put(
+              2,
+              o.x + (i - 1) * 5,
+              y + 8,
+              o.z,
+              1 + pulse,
+              2 + pulse * 4,
+              1 + pulse,
+              col,
+              1,
+            );
+          } else {
+            const rise = (t * 0.55 + i / 3) % 1;
+            put(
+              1,
+              o.x + Math.cos(i * 2) * 7,
+              y + rise * 12,
+              o.z + Math.sin(i * 2) * 7,
+              1.6 * (1 - rise),
+              3,
+              1.6 * (1 - rise),
+              col,
+              1,
+            );
+          }
+        }
+      }
       if (armed && role) {
         const charge = charges.get(o.id),
           sx = charge.sideX,
@@ -1477,81 +1622,28 @@ function draw(put) {
           t * (j ? -0.85 : 0.75),
         );
     }
-    fractures = fractures.filter((f) => t - f.at < 1.35);
+    fractures = fractures.filter((f) => t - f.at < f.life);
     for (const f of fractures) {
-      const { o, stage } = f,
-        age = t - f.at,
-        fade = Math.max(0, 1 - age / 1.35),
-        y = coreHeight(o);
-      if (stage === "prime" || stage === 0) {
-        const big = stage === 0,
-          span = (big ? 44 : 15) * Math.min(1, age * 2.6) + 4;
-        for (let i = 0; i < 3; i++)
-          put(
-            4,
-            o.x,
-            y,
-            o.z,
-            span,
-            span,
-            2 * fade + 0.2,
-            i === 1 ? 0xffcc71 : 0x9bfff0,
-            1,
-            i * 0.85 + age,
-            i + age,
-          );
-        if (big)
-          for (let i = 0; i < 10; i++) {
-            const a = (i * tau) / 10,
-              r = span * 0.7,
-              X = o.x + Math.cos(a) * r,
-              Z = o.z + Math.sin(a) * r,
-              Y = y * (1 - Math.min(1, age * 2));
-            line(put, o.x, y, o.z, X, Y + 4, Z, fade * 0.55, 0xffcf86);
-            line(
-              put,
-              X,
-              Y + 4,
-              Z,
-              X + Math.sin(a) * 4,
-              Y,
-              Z + Math.cos(a) * 4,
-              fade * 0.8,
-              0xf789ef,
-            );
-          }
-      } else {
-        const radius = waveRadii[stage - 1] * Math.min(1, age * 2.6);
+      const age = t - f.at;
+      if (f.stage !== "prime") {
+        drawReaction(put, line, f, age);
+        continue;
+      }
+      const span = 4 + 15 * Math.min(1, age * 2.6);
+      for (let i = 0; i < 3; i++)
         put(
           4,
-          o.x,
-          0.7,
-          o.z,
-          2 * radius,
-          2 * radius,
-          3,
-          0xffcb74,
+          f.o.x,
+          coreHeight(f.o),
+          f.o.z,
+          span,
+          span,
+          2,
+          i === 1 ? 0xffcc71 : reactions[f.o.monument].color,
           1,
-          Math.PI / 2,
+          i * 0.85 + age,
+          i + age,
         );
-        for (const b of f.items) {
-          const mx = (o.x + b.x) * 0.5 + Math.sin(b.x) * 3,
-            mz = (o.z + b.z) * 0.5,
-            my = Math.max(4, y * (0.45 - stage * 0.1));
-          line(
-            put,
-            o.x,
-            y / (stage + 1),
-            o.z,
-            mx,
-            my,
-            mz,
-            0.62 * fade,
-            0xff83db,
-          );
-          line(put, mx, my, mz, b.x, b.body * 0.65, b.z, 0.46 * fade, 0xffde8c);
-        }
-      }
     }
   }
   for (const { o, at } of collapses) {

@@ -1,7 +1,6 @@
 // A pilot must enter the luminous core from outside during one airborne dash.
 export const coreRadius = 9,
-  linkSeconds = 3,
-  waveRadii = [22, 40, 60];
+  linkSeconds = 3;
 export const coreHeight = (o) => o.body * 0.72;
 export function coreEntry(o, dash, length) {
   const x = dash.x - o.x,

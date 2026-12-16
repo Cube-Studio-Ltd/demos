@@ -298,7 +298,7 @@ export class City {
   hp(o) {
     return this.damage.get(o.id) ?? o.max;
   }
-  draw(put, cutaway) {
+  draw(put, cutaway, lift) {
     put(0, this.cx * CELL, -1.6, this.cz * CELL, 1250, 2, 1250, 0x493445);
     for (const o of this.skyline) {
       if (this.hp(o) > 0)
@@ -325,6 +325,7 @@ export class City {
       for (const o of tile.objects) {
         const hp = this.hp(o);
         if (hp > 0) {
+          if (lift?.(o, put)) continue;
           if (!far && cutaway?.(o))
             put(0, o.x, 0.35, o.z, o.w, 0.7, o.d, o.style.wall);
           else architecture(put, o, far, hp);
