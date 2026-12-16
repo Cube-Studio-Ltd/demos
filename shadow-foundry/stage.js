@@ -12,7 +12,7 @@ export async function openStage(canvas, onLost) {
   device.lost.then(onLost);
   const ctx = canvas.getContext("webgpu"),
     format = navigator.gpu.getPreferredCanvasFormat();
-  const response = await fetch("coast.wgsl");
+  const response = await fetch("coast.wgsl?v=phoenix");
   if (!response.ok)
     throw Error("The coast could not load. Reload to try again.");
   const module = device.createShaderModule({ code: await response.text() });
@@ -26,14 +26,14 @@ export async function openStage(canvas, onLost) {
     primitive: { topology: "triangle-list" },
   });
   const buffer = device.createBuffer({
-    size: 96,
+    size: 112,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   const group = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
     entries: [{ binding: 0, resource: { buffer } }],
   });
-  const values = new Float32Array(24);
+  const values = new Float32Array(28);
   let configured = false;
   return (s, mode, time) => {
     const scale = Math.min(
@@ -69,6 +69,10 @@ export async function openStage(canvas, onLost) {
       ...s.pulse,
       0,
       0,
+      s.rite.phase,
+      s.rite.power,
+      s.rite.age,
+      s.rite.held,
     ]);
     device.queue.writeBuffer(buffer, 0, values);
     const encoder = device.createCommandEncoder(),
@@ -152,6 +156,85 @@ export class Chimes {
     this.tone(196, 0.24, 0, 0.16, "triangle");
     this.tone(392, 0.28, 0.045, 0.12);
   }
+  charge(power) {
+    if (!this.ctx) return;
+    if (!this.drone && power > 0) {
+      this.drone = this.ctx.createOscillator();
+      this.drone.type = "triangle";
+      this.swell = this.ctx.createGain();
+      this.swell.gain.value = 0;
+      this.drone.connect(this.swell);
+      this.swell.connect(this.gain);
+      this.drone.start();
+    }
+    if (!this.drone) return;
+    const t = this.ctx.currentTime;
+    if (power <= 0) {
+      const o = this.drone,
+        g = this.swell;
+      g.gain.setTargetAtTime(0, t, 0.045);
+      o.stop(t + 0.2);
+      o.onended = () => {
+        o.disconnect();
+        g.disconnect();
+      };
+      this.drone = null;
+      return;
+    }
+    this.drone.frequency.setTargetAtTime(82 + power * 158, t, 0.07);
+    this.swell.gain.setTargetAtTime(power * 0.42, t, 0.08);
+  }
+  readySpell() {
+    [392, 587.33, 783.99].forEach((f, i) => this.tone(f, 1, 0.1 * i, 0.32));
+  }
+  phoenix(chapter) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime,
+      root = [130.81, 146.83, 196][chapter] || 196;
+    const boom = this.ctx.createOscillator(),
+      env = this.ctx.createGain();
+    boom.frequency.setValueAtTime(135, t);
+    boom.frequency.exponentialRampToValueAtTime(38, t + 0.65);
+    env.gain.setValueAtTime(0.001, t);
+    env.gain.exponentialRampToValueAtTime(0.95, t + 0.035);
+    env.gain.exponentialRampToValueAtTime(0.001, t + 1.5);
+    boom.connect(env);
+    env.connect(this.gain);
+    boom.start(t);
+    boom.stop(t + 1.55);
+    boom.onended = () => {
+      boom.disconnect();
+      env.disconnect();
+    };
+    [1, 1.5, 2, 2.5, 3, 4, 5, 6].forEach((m, i) =>
+      this.tone(root * m, 1.8 - i * 0.12, 0.08 + i * 0.073, 0.32, "triangle"),
+    );
+    // Filtered wind opens with the wings and fades into the return chime.
+    const noise = this.ctx.createBuffer(
+      1,
+      Math.floor(this.ctx.sampleRate * 1.7),
+      this.ctx.sampleRate,
+    );
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++)
+      data[i] =
+        (Math.random() * 2 - 1) * Math.sin((Math.PI * i) / data.length) ** 2;
+    const gust = this.ctx.createBufferSource(),
+      filter = this.ctx.createBiquadFilter();
+    gust.buffer = noise;
+    filter.type = "bandpass";
+    filter.Q.value = 0.8;
+    filter.frequency.setValueAtTime(450, t);
+    filter.frequency.exponentialRampToValueAtTime(3200, t + 0.85);
+    filter.frequency.exponentialRampToValueAtTime(700, t + 1.65);
+    gust.connect(filter);
+    filter.connect(this.gain);
+    gust.start();
+    gust.onended = () => {
+      gust.disconnect();
+      filter.disconnect();
+    };
+  }
   finale() {
     [261.63, 329.63, 392, 523.25, 659.25, 783.99].forEach((f, i) =>
       this.tone(f, 1.6, 0.18 * i, 0.38),
@@ -159,7 +242,7 @@ export class Chimes {
   }
 }
 export class Wings {
-  async enable(video, move, cast) {
+  async enable(video, move, cast, shared = false) {
     this.stop();
     const token = this.token;
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -180,27 +263,40 @@ export class Wings {
     const model = await HandLandmarker.createFromOptions(files, {
       baseOptions: { modelAssetPath: "./lib/hand.task" },
       runningMode: "VIDEO",
-      numHands: 1,
+      numHands: shared ? 2 : 1,
     });
     if (token !== this.token) {
       model.close();
       return;
     }
     this.model = model;
-    let pressed = false;
+    const pressed = [false, false];
     this.timer = setInterval(() => {
       if (video.readyState < 2) return;
-      const hand = model.detectForVideo(video, performance.now()).landmarks[0];
-      if (!hand) {
-        pressed = false;
-        return;
+      const hands = model.detectForVideo(video, performance.now()).landmarks;
+      const slots = [null, null];
+      for (const hand of hands) {
+        const slot = shared && 1 - hand[9].x >= 0.5 ? 1 : 0;
+        slots[slot] = hand;
       }
-      move(1 - hand[9].x, 1 - hand[9].y);
-      const dist = (a, b) =>
-        Math.hypot(hand[a].x - hand[b].x, hand[a].y - hand[b].y);
-      const pinch = dist(4, 8) < dist(0, 9) * 0.32;
-      if (pinch && !pressed) cast();
-      pressed = pinch;
+      slots.forEach((hand, slot) => {
+        if (!hand) {
+          if (pressed[slot]) cast(slot, "lost");
+          pressed[slot] = false;
+          return;
+        }
+        move(1 - hand[9].x, 1 - hand[9].y, slot);
+        const dist = (a, b) =>
+          Math.hypot(hand[a].x - hand[b].x, hand[a].y - hand[b].y);
+        const pinch = dist(4, 8) < dist(0, 9) * 0.32;
+        if (pinch && !pressed[slot]) {
+          cast(slot, "hold");
+          pressed[slot] = true;
+        } else if (pressed[slot] && dist(4, 8) > dist(0, 9) * 0.56) {
+          cast(slot, "open");
+          pressed[slot] = false;
+        }
+      });
     }, 75);
   }
   stop() {

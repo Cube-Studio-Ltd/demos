@@ -23,7 +23,7 @@ export class Pair {
         crypto.getRandomValues(new Uint8Array(6)),
         (n) => alphabet[n % alphabet.length],
       ).join("");
-    const prefix = "sf-coast-v1-";
+    const prefix = "sf-coast-v2-";
     const peer = new Peer(this.host ? prefix + id : undefined, { debug: 0 });
     this.peer = peer;
     const attach = (conn) => {

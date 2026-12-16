@@ -1,5 +1,5 @@
-import { Pair } from "./link.js";
-import { openStage, Chimes, Wings } from "./stage.js";
+import { Pair } from "./link.js?v=phoenix";
+import { openStage, Chimes, Wings } from "./stage.js?v=phoenix";
 const $ = (id) => document.getElementById(id),
   canvas = $("sea"),
   audio = new Chimes(),
@@ -102,6 +102,8 @@ function fresh(players) {
     seed: Math.random() * 6,
     duets: 0,
     perfect: 0,
+    summons: 0,
+    rite: { phase: 0, held: 0, opened: 0, power: 0, age: 0 },
     done: false,
   };
 }
@@ -136,8 +138,87 @@ function ui() {
       : role === "guest"
         ? "Jade bird · Mouse / touch or arrows · Space to pulse"
         : "Mouse / touch or arrows to fly · Space or click to pulse";
+  if (s.rite.phase) ritualHud();
+}
+const phoenix = ["Emberwing", "Tidewing", "The Dawn Phoenix"];
+function ritualHud() {
+  const r = s.rite,
+    name = phoenix[s.summons] || phoenix[2];
+  const hands = r.phase === 2 ? r.opened : r.held;
+  const text =
+    r.phase === 1
+      ? "Pinch and hold together · " +
+        Math.floor(r.power * 10) * 10 +
+        "% · " +
+        (hands & 1 ? "Amber ✓" : "Amber …") +
+        "  " +
+        (hands & 2 ? "Jade ✓" : "Jade …")
+      : r.phase === 2
+        ? "Spread both hands to release! · " +
+          (hands & 1 ? "Amber ✓" : "Amber …") +
+          "  " +
+          (hands & 2 ? "Jade ✓" : "Jade …")
+        : name + " takes flight!";
+  if ($("objective").textContent !== text) $("objective").textContent = text;
+  const help =
+    role === "local"
+      ? "Hold F + Enter, then release · camera: one hand on each side"
+      : "Pinch then spread · or hold then release Space / touch";
+  if ($("controls").textContent !== help) $("controls").textContent = help;
+}
+function beginRite() {
+  if (s.players === 2 && [0, 4, 8].includes(s.n)) {
+    s.rite = { phase: 1, held: 0, opened: 0, power: 0, age: 0 };
+    say("Summon " + phoenix[s.summons] + " together");
+  }
+}
+function gesture(i, action, remote = false) {
+  const r = s.rite;
+  if (screen !== "hud" || !r.phase || r.phase === 3) return;
+  if (role === "guest" && !remote) {
+    pair.send?.({ k: "gesture", n: s.n, action });
+    return;
+  }
+  const bit = 1 << i;
+  if (action === "hold") r.held |= bit;
+  else {
+    if (action === "open" && r.phase === 2 && r.held & bit) r.opened |= bit;
+    r.held &= ~bit;
+  }
+}
+function advanceRite(dt) {
+  const r = s.rite;
+  if (r.phase === 1) {
+    r.power = clamp(r.power + dt * (r.held === 3 ? 0.85 : -0.65), 0, 1);
+    if (r.power === 1) r.phase = 2;
+  } else if (r.phase === 2 && r.opened === 3) {
+    r.phase = 3;
+    r.age = 0;
+  } else if (r.phase === 3) {
+    r.age += dt;
+    if (r.age >= 3.6) {
+      s.summons++;
+      r.phase = 0;
+      s.g = [0.52, 0.55];
+      caught();
+    }
+  }
+}
+let soundPhase = 0;
+function riteSound(state) {
+  const phase = state.rite.phase;
+  if (phase !== soundPhase) {
+    if (phase === 2) audio.readySpell();
+    if (phase === 3) audio.phoenix(state.summons);
+    soundPhase = phase;
+  }
+  audio.charge(phase === 1 ? state.rite.power : 0);
 }
 function stopCam() {
+  if (wings.stream) {
+    gesture(role === "guest" ? 1 : 0, "lost");
+    if (role === "local") gesture(1, "lost");
+  }
   camToken++;
   wings.stop();
   $("cam").srcObject = null;
@@ -169,14 +250,17 @@ function start(which) {
   }
   audio.start();
   show("hud");
+  soundPhase = 0;
+  beginRite();
   ui();
-  say(
-    which === "guest"
-      ? "You are the jade bird."
-      : which === "host"
-        ? "Your friend is the jade bird."
-        : "Fly into the glowing halo.",
-  );
+  if (!s.rite.phase)
+    say(
+      which === "guest"
+        ? "You are the jade bird."
+        : which === "host"
+          ? "Your friend is the jade bird."
+          : "Fly into the glowing halo.",
+    );
 }
 function end() {
   if (screen === "end") return;
@@ -191,7 +275,7 @@ function end() {
     s.perfect +
     " perfect pulses." +
     (s.players === 2
-      ? " You lit " + s.duets + " lanterns in harmony together."
+      ? " You summoned " + s.summons + " phoenixes together."
       : " Your shadow bird brings the lighthouse back to life.");
   $("filmstatus").textContent = "";
   $("film").disabled = !(
@@ -204,6 +288,7 @@ function end() {
       "Flight recording is unavailable in this browser.";
 }
 function home() {
+  audio.charge(0);
   if (recorder?.state === "recording") recorder.stop();
   reel = null;
   pair.close();
@@ -242,16 +327,18 @@ function caught(precise = false) {
     return;
   }
   target();
+  beginRite();
   ui();
-  say(
-    s.n % 3 === 0
-      ? "A new reach opens. Follow the light."
-      : duet
-        ? "Harmony! Both wings shared the light."
-        : precise
-          ? "Perfect pulse!"
-          : "Lantern lit!",
-  );
+  if (!s.rite.phase)
+    say(
+      s.n % 3 === 0
+        ? "A new reach opens. Follow the light."
+        : duet
+          ? "Harmony! Both wings shared the light."
+          : precise
+            ? "Perfect pulse!"
+            : "Lantern lit!",
+    );
 }
 function near(i, limit) {
   return (
@@ -259,7 +346,7 @@ function near(i, limit) {
   );
 }
 function pulse(i) {
-  if (screen !== "hud" || s.pulse[i] < 0.36) return;
+  if (screen !== "hud" || s.rite.phase || s.pulse[i] < 0.36) return;
   s.pulse[i] = 0;
   audio.cast();
   if (role === "guest") {
@@ -314,6 +401,10 @@ function valid(state) {
     state.n <= 9 &&
     Number.isFinite(state.time) &&
     state.players === 2 &&
+    state.rite &&
+    [0, 1, 2, 3].includes(state.rite.phase) &&
+    Number.isFinite(state.rite.power) &&
+    Number.isFinite(state.rite.age) &&
     (state.owner === 0 || state.owner === 1)
   );
 }
@@ -328,6 +419,12 @@ const pair = new Pair(
       if (m.k === "aim" && Number.isFinite(m.x) && Number.isFinite(m.y))
         aim[1] = [clamp(m.x, 0.045, 0.955), clamp(m.y, 0.13, 0.88)];
       if (m.k === "pulse") pulse(1);
+      if (
+        m.k === "gesture" &&
+        m.n === s.n &&
+        ["hold", "open", "lost"].includes(m.action)
+      )
+        gesture(1, m.action, true);
     }
     if (role === "guest" && m.k === "state" && valid(m.s)) {
       const prev = s.n,
@@ -369,8 +466,13 @@ function frame(now) {
       s.time += dt;
       target();
       dwell = near(s.owner, 0.068) ? dwell + dt : 0;
-      if (dwell > 0.55) caught();
+      if (s.rite.phase) {
+        dwell = 0;
+        advanceRite(dt);
+      } else if (dwell > 0.55) caught();
     }
+    riteSound(s);
+    if (s.rite.phase) ritualHud();
     if (screen === "hud" && clock - sample > 0.09) {
       sample = clock;
       trail.push({ s: structuredClone(s), t: clock });
@@ -407,6 +509,7 @@ function frame(now) {
     while (reel.i + 1 < trail.length && trail[reel.i + 1].t <= at) reel.i++;
     const f = trail[reel.i];
     if (pos <= reel.duration) {
+      riteSound(f.s);
       if (f.s.n !== reel.n) {
         audio.collect(f.s.n);
         reel.n = f.s.n;
@@ -431,9 +534,20 @@ canvas.addEventListener("pointermove", (e) => {
 canvas.addEventListener("pointerdown", (e) => {
   if (screen === "hud") {
     point(e.clientX / innerWidth, 1 - e.clientY / innerHeight);
+    if (s.rite.phase) {
+      canvas.setPointerCapture(e.pointerId);
+      gesture(role === "guest" ? 1 : 0, "hold");
+      return;
+    }
     pulse(role === "guest" ? 1 : 0);
   }
 });
+canvas.addEventListener("pointerup", () =>
+  gesture(role === "guest" ? 1 : 0, "open"),
+);
+canvas.addEventListener("pointercancel", () =>
+  gesture(role === "guest" ? 1 : 0, "lost"),
+);
 window.addEventListener("keydown", (e) => {
   if (screen !== "hud" || e.target.tagName === "INPUT") return;
   if (
@@ -444,12 +558,30 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
   keys.add(e.code);
   if (!e.repeat) {
+    if (s.rite.phase) {
+      if (["KeyF", "Space"].includes(e.code))
+        gesture(role === "guest" ? 1 : 0, "hold");
+      if (e.code === "Enter" && role === "local") {
+        e.preventDefault();
+        gesture(1, "hold");
+      }
+      return;
+    }
     if (["Space", "KeyF"].includes(e.code)) pulse(role === "guest" ? 1 : 0);
     if (e.code === "Enter" && role === "local") pulse(1);
   }
 });
-window.addEventListener("keyup", (e) => keys.delete(e.code));
-window.addEventListener("blur", () => keys.clear());
+window.addEventListener("keyup", (e) => {
+  if (!keys.delete(e.code)) return;
+  if (["KeyF", "Space"].includes(e.code))
+    gesture(role === "guest" ? 1 : 0, "open");
+  if (e.code === "Enter" && role === "local") gesture(1, "open");
+});
+window.addEventListener("blur", () => {
+  keys.clear();
+  gesture(role === "guest" ? 1 : 0, "lost");
+  if (role === "local") gesture(1, "lost");
+});
 $("solo").onclick = () => start("solo");
 $("local").onclick = () => start("local");
 function lobby() {
@@ -533,7 +665,19 @@ $("camera").onclick = async () => {
   $("camera").disabled = true;
   say("Allow camera access. Loading hand tracking…");
   try {
-    await wings.enable($("cam"), point, () => pulse(role === "guest" ? 1 : 0));
+    await wings.enable(
+      $("cam"),
+      (x, y, slot) => {
+        if (role === "local" && slot === 1) aim[1] = [x, y];
+        else point(x, y);
+      },
+      (slot, action) => {
+        const i = role === "guest" ? 1 : slot;
+        if (s.rite.phase) gesture(i, action);
+        else if (action === "hold") pulse(i);
+      },
+      role === "local",
+    );
     if (token === camToken) {
       $("camera").textContent = "Hand on · stop";
       say("Move your palm to fly. Pinch thumb and index to pulse.");

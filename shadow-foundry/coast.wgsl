@@ -1,5 +1,5 @@
 struct Scene {
-  view:vec4f, birds:vec4f, goal:vec4f, mode:vec4f, spark:vec4f, wave:vec4f
+  view:vec4f, birds:vec4f, goal:vec4f, mode:vec4f, spark:vec4f, wave:vec4f, rite:vec4f
 }
 @group(0) @binding(0) var<uniform> u:Scene;
 @vertex fn vert(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
@@ -99,7 +99,7 @@ fn motes(p:vec2f,t:f32,n:f32)->f32 {
  let tx=abs(fract(p.x*46.)-.5)/46.;let ty=uv.y-ground;
  if(ty>-.005 && ty<h && tx<(h-ty)*.19){c=vec3f(.068,.15,.17);}
  c+=motes(p,t,18.)*vec3f(.91,.72,.33);
- if(u.mode.x>.5 && u.mode.x<1.5){
+ if(u.mode.x>.5 && u.mode.x<1.5 && u.rite.x<.5){
    let r=(uv-u.goal.xy)*vec2f(aspect,1.);let radius=.048+.003*sin(t*4.);
    let a=atan2(r.y,r.x);let edge=abs(length(r)-radius);
    let tint=mix(vec3f(1.,.66,.22),vec3f(.35,.97,.90),u.goal.z);
@@ -136,6 +136,69 @@ fn motes(p:vec2f,t:f32,n:f32)->f32 {
    let seed=hash(vec2f(sector,3.));let speed=.11+.18*seed;
    let particle=vec2f(cos(dir),sin(dir))*age*speed+vec2f(0.,-.045*age*age);
    c+=mix(vec3f(1.,.60,.29),vec3f(.43,.95,.88),seed)*exp(-length(q-particle)*330.)*(1.5-age);
+ }
+ if(u.rite.x>.5 && u.mode.x==1.){
+   let center=vec2f(.52*aspect,.54);let q=p-center;
+   let amber=vec3f(1.,.49,.12);let jade=vec3f(.19,.96,.87);
+   let power=u.rite.y;let age=u.rite.z;
+   if(u.rite.x<2.5){
+     c*=1.-.36*power;
+     for(var j=0;j<2;j++){
+       let second=j==1;let b=select(u.birds.xy,u.birds.zw,second)*vec2f(aspect,1.);
+       let tint=select(amber,jade,second);
+       let on=f32((u32(u.rite.w)>>u32(j))&1u);
+       let ab=center-b;let axis=normalize(ab+vec2f(.00001));let side=vec2f(-axis.y,axis.x);
+       let h=clamp(dot(p-b,ab)/max(dot(ab,ab),.0001),0.,1.);
+       let offset=sin(h*16.-t*6.+f32(j)*2.)*.022*sin(h*3.14159);
+       let line=length(p-mix(b,center,h)-side*offset);
+       c+=tint*(.12+.9*on)*exp(-line*(185.+80.*power));
+     }
+     let d=length(q);let angle=atan2(q.y,q.x);
+     let rune=abs(d-(.092-.042*power+.005*sin(angle*6.+t)));
+     c+=mix(amber,jade,.5+.5*sin(angle+t))*exp(-rune*410.)*(.5+power);
+     c+=vec3f(1.,.85,.54)*exp(-d*(31.-power*8.))*(.45+power);
+   }else{
+     let fade=1.-smoothstep(2.65,3.6,age);
+     let scale=(.12+.88*smoothstep(0.,.85,age))*min(aspect,1.45)*(.87+.085*chapter);
+     let birdCenter=center+vec2f(.07*sin(age*1.7),.04+age*.035);
+     let bird=(p-birdCenter)/scale;let v=vec2f(abs(bird.x),bird.y);
+     let beat=sin(age*5.)*.12;let tint=mix(amber,jade,smoothstep(-.085,.085,bird.x));
+     c*=1.-.33*fade;c+=tint*.45*exp(-length(bird)*6.)*fade;
+     // Layered flight feathers unfold from the shoulders on both sides.
+     for(var j=0;j<8;j++){
+       let k=f32(j)/7.;let root=vec2f(.012+.045*k,.022-.075*k);
+       let elbow=vec2f(.16-.056*k,.11+beat-.14*k);
+       let tip=vec2f(.34-.112*k,.192+beat*(1.+k*.28)-.29*k);
+       let ridge=elbow+vec2f(.018,-.036);
+       let foil=max(tri(v,root,elbow,ridge),tri(v,elbow,tip,ridge));
+       c=mix(c,tint*(.47+.49*(1.-k)),foil*fade);
+       c+=tint*exp(-seg(v,elbow,tip)*640.)*.73*fade;
+     }
+     let body=tri(v,vec2f(0,.092),vec2f(.033,.004),vec2f(0,-.115));
+     c=mix(c,vec3f(1.,.92,.71),body*fade);
+     let neck=tri(bird,vec2f(-.020,.029),vec2f(.010,.112),vec2f(.018,.050));
+     let head=tri(bird,vec2f(.010,.112),vec2f(.049,.088),vec2f(.002,.077));
+     let crest=tri(bird,vec2f(.016,.104),vec2f(-.023,.144),vec2f(.002,.087));
+     c=mix(c,vec3f(1.,.84,.43),max(neck,max(head,crest))*fade);
+     for(var j=0;j<3;j++){
+       let k=f32(j);let trailX=.015+k*.025+.024*sin(bird.y*16.+age*3.+k*.9);
+       let width=abs(v.x-trailX*smoothstep(.04,.25,-bird.y));
+       let lengthMask=smoothstep(.05,.10,-bird.y)*(1.-smoothstep(.15+k*.038,.22+k*.04,-bird.y));
+       c+=tint*exp(-width*280.)*lengthMask*fade;
+     }
+     let tail=abs(v.x-(.018+.014*sin(bird.y*30.+age*5.))*(-bird.y*6.));
+     if(bird.y<-.06){c+=tint*exp(-tail*170.)*exp((bird.y+.06)*11.)*fade;}
+     let dist=length(q);let angle=atan2(q.y,q.x);
+     c+=tint*exp(-abs(dist-age*.65)*100.)*fade;
+     if(chapter>1.5){
+       let crown=.34+.032*cos(angle*12.-age*2.);
+       c+=mix(jade,amber,.5+.5*cos(angle*3.))*exp(-abs(dist-crown)*250.)*fade*smoothstep(.35,1.,age);
+     }
+     let spoke=floor((angle+3.14159)*7.64);let seed=hash(vec2f(spoke,8.));
+     let a=(spoke+.5)/7.64-3.14159;let shard=vec2f(cos(a),sin(a))*(.08+.33*seed)*age;
+     c+=tint*exp(-length(q-shard)*180.)*fade;
+     c+=vec3f(.50,.39,.28)*exp(-dist*4.-age*6.);
+   }
  }
  c*=1.-.24*smoothstep(.37,.77,length(uv-vec2f(.5)));
  if(u.mode.x<.5){c*=.67+.33*smoothstep(.1,.72,uv.x);}
