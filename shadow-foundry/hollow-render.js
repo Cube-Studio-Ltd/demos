@@ -178,6 +178,7 @@ export async function renderer(canvas, lost) {
     }
     const dist = f.zoom,
       shake = f.shake || 0;
+    camera.fov = 56 + (f.boost || 0) * 9;
     camera.aspect = w / h;
     camera.position.set(
       f.x + Math.sin(f.yaw) * dist + shake * Math.sin(t * 71),

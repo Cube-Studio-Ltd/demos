@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="hollow.css?v=skyroads" />
     <script defer src="../three.min.js"></script>
     <script defer src="lib/peerjs.min.js"></script>
-    <script type="module" src="hollow.js?v=skyroads"></script>
+    <script type="module" src="hollow.js?v=freeflight"></script>
   </head>
   <body>
     <canvas
@@ -67,13 +67,15 @@
       <div id="cursor"></div>
       <div class="dock">
         <nav id="walk" aria-label="Move">
-          <button data-walk="KeyW" aria-label="Forward">↑</button
+          <button data-walk="KeyT" aria-label="Climb">Climb</button
+          ><button data-walk="KeyC" aria-label="Descend">Dive</button
+          ><button data-walk="KeyW" aria-label="Forward">↑</button
           ><button data-walk="KeyA" aria-label="Left">←</button
           ><button data-walk="KeyS" aria-label="Back">↓</button
           ><button data-walk="KeyD" aria-label="Right">→</button>
         </nav>
         <div id="keys">
-          Aim + click to cast · WASD move · drag to orbit · wheel zoom
+          Aim + click to cast · WASD move · drag to turn · P mark landmark
         </div>
         <div>
           <button id="prev" aria-label="Previous art">‹</button
@@ -93,9 +95,11 @@
       <p>
         Cast with a hand sign, say the art name, or select one and click the
         world. Point an index finger at a distant landmark to mark it for your
-        party. Thumbs up launches you toward the marked landmark. Thumbs down
-        lands. Swipe an open hand to dash in that direction. Your sign still
-        casts its art.
+        party, or aim and press P. Thumbs up lifts off. Hold an open palm to
+        cruise, move it left or right to turn, and raise or lower it to climb or
+        dive. Close your hand to hover. Thumbs down lands. On keyboard, fly with
+        WASD, J/L to turn and T/C to climb or descend. Swipe an open hand to
+        dash in that direction. Your sign still casts its art.
       </p>
       <div id="list"></div>
     </dialog>

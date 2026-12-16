@@ -124,3 +124,23 @@ test("loss resets motion history; stationary jitter does not punch", () => {
   t.read(null, 1200);
   assert.equal(t.read(landmarks("0000", { dx: 0.25 }), 1275, 4 / 3), null);
 });
+
+test("open palm supplies continuous mirrored flight input and clears on fist or tracking loss", () => {
+  const signs = new HandSigns();
+  const read = (bits, dx, dy, now) =>
+    signs.read(landmarks(bits, { thumb: "out", dx, dy }), now, 4 / 3);
+  read("1111", 0, 0, 100);
+  const center = signs.openPalm;
+  read("1111", -0.2, -0.2, 175);
+  assert.ok(
+    signs.openPalm.x > center.x + 0.19 && signs.openPalm.y < center.y - 0.19,
+  );
+  read("0000", 0, 0, 250);
+  assert.equal(signs.openPalm, null);
+  read("1111", 0.2, 0.2, 325);
+  assert.ok(
+    signs.openPalm.x < center.x - 0.19 && signs.openPalm.y > center.y + 0.19,
+  );
+  signs.read(null, 400);
+  assert.equal(signs.openPalm, null);
+});
