@@ -1,5 +1,10 @@
-import { Pair } from "./link.js?v=phoenix";
-import { openStage, Chimes, Wings } from "./stage.js?v=phoenix";
+import { Pair } from "./link.js?v=flight-school";
+import {
+  openStage,
+  Chimes,
+  Wings,
+  paintHands,
+} from "./stage.js?v=flight-school";
 const $ = (id) => document.getElementById(id),
   canvas = $("sea"),
   audio = new Chimes(),
@@ -222,6 +227,10 @@ function stopCam() {
   camToken++;
   wings.stop();
   $("cam").srcObject = null;
+  $("handView").hidden = true;
+  $("bones")
+    .getContext("2d")
+    .clearRect(0, 0, $("bones").width, $("bones").height);
   $("camera").textContent = "Use hand";
   $("camera").disabled = false;
 }
@@ -230,6 +239,82 @@ function stopVoice() {
   voiceStream?.getTracks().forEach((t) => t.stop());
   voiceStream = null;
   voiceButton.disabled = false;
+}
+let lessonStep = 0,
+  priorLesson = "",
+  lessonFromLobby = false;
+function lessonHud() {
+  const step = lessonStep;
+  const byHand = !!wings.model;
+  const hint = [
+    byHand
+      ? "Move your palm until the amber bird reaches the glowing ring."
+      : "Move the bird into the glowing ring with your pointer, a touch, or arrow keys.",
+    byHand
+      ? "Touch your thumb and index finger together inside the ring."
+      : "Inside the ring, click, tap, or press Space to send a pulse.",
+    byHand
+      ? "Pinch and hold. Your jade guide will hold with you."
+      : "Hold Space or press and hold the coast. Your jade guide joins you.",
+    byHand
+      ? "Open your pinched fingers to release the phoenix."
+      : "Release Space or lift your finger to summon the phoenix.",
+    "You flew, pulsed and summoned a phoenix. Ready to take flight?",
+  ][step];
+  const percent = Math.floor(s.rite.power * 10) * 10;
+  const text =
+    s.rite.phase === 3
+      ? "You summoned Emberwing with your guide!"
+      : step === 2
+        ? hint + " " + percent + "%"
+        : hint;
+  if (priorLesson === text) return;
+  priorLesson = text;
+  $("chapter").textContent =
+    "FLIGHT SCHOOL · " + Math.min(step + 1, 4) + " / 4";
+  $("place").textContent = [
+    "Find the light",
+    "Send a pulse",
+    "Join the wings",
+    "Open your hand",
+    "Ready to fly",
+  ][step];
+  $("count").textContent = "Practice";
+  $("objective").textContent = text;
+  $("controls").textContent = byHand
+    ? "Camera on · follow your fingertips in the preview"
+    : "Try Use hand for camera controls";
+  $("lessonProgress").value = step;
+  $("skipLesson").textContent = lessonFromLobby
+    ? "Return to room →"
+    : step === 4
+      ? "Fly solo →"
+      : "Skip practice →";
+  $("lessonDuo").hidden = step !== 4 || lessonFromLobby;
+}
+function markPracticed() {
+  try {
+    localStorage.setItem("sf-flight-school", "1");
+  } catch {}
+}
+function practiceTick(dt) {
+  if (lessonStep === 0 && near(0, 0.07)) {
+    lessonStep = 1;
+    audio.tone(523, 0.4);
+  }
+  if (lessonStep === 2 || lessonStep === 3) {
+    s.rite.held |= 2;
+    if (s.rite.phase === 2) {
+      lessonStep = 3;
+      s.rite.opened |= 2;
+    }
+    if (s.rite.phase === 3 && s.rite.age + dt >= 3.45) {
+      lessonStep = 4;
+      s.rite.phase = 0;
+      markPracticed();
+    } else advanceRite(dt);
+  }
+  lessonHud();
 }
 function start(which) {
   role = which;
@@ -251,6 +336,17 @@ function start(which) {
   audio.start();
   show("hud");
   soundPhase = 0;
+  $("lesson").hidden = which !== "practice";
+  if (which === "practice") {
+    lessonStep = 0;
+    priorLesson = "";
+    s.g = [0.57, 0.55];
+    s.b[2] = aim[1][0] = 0.68;
+    s.b[3] = aim[1][1] = 0.53;
+    $("toast").textContent = "";
+    lessonHud();
+    return;
+  }
   beginRite();
   ui();
   if (!s.rite.phase)
@@ -349,6 +445,15 @@ function pulse(i) {
   if (screen !== "hud" || s.rite.phase || s.pulse[i] < 0.36) return;
   s.pulse[i] = 0;
   audio.cast();
+  if (role === "practice") {
+    if (lessonStep === 1 && near(0, 0.12)) {
+      lessonStep = 2;
+      s.rite = { phase: 1, held: 2, opened: 0, power: 0, age: 0 };
+      audio.collect(1);
+      lessonHud();
+    }
+    return;
+  }
   if (role === "guest") {
     pair.send?.({ k: "pulse" });
     return;
@@ -446,8 +551,12 @@ const pair = new Pair(
       $("roomstatus").textContent =
         "Connection closed. Create or join a new room.";
   },
-  (msg, id) => {
+  (msg, id, state) => {
     $("roomstatus").textContent = msg;
+    $("practiceDuo").disabled = !!id || state === "busy";
+    $("retry").hidden = state !== "failed";
+    $("join").disabled = $("host").disabled = state === "busy";
+    if (state === "failed") $("copy").hidden = true;
     if (id) {
       room = id;
       $("copy").hidden = false;
@@ -462,7 +571,10 @@ function frame(now) {
     steering(dt);
     s.pulse = s.pulse.map((v) => Math.min(9, v + dt));
     s.fx[2] += dt;
-    if (role !== "guest") {
+    if (role === "practice") {
+      s.time += dt;
+      practiceTick(dt);
+    } else if (role !== "guest") {
       s.time += dt;
       target();
       dwell = near(s.owner, 0.068) ? dwell + dt : 0;
@@ -472,7 +584,7 @@ function frame(now) {
       } else if (dwell > 0.55) caught();
     }
     riteSound(s);
-    if (s.rite.phase) ritualHud();
+    if (s.rite.phase && role !== "practice") ritualHud();
     if (screen === "hud" && clock - sample > 0.09) {
       sample = clock;
       trail.push({ s: structuredClone(s), t: clock });
@@ -582,13 +694,47 @@ window.addEventListener("blur", () => {
   gesture(role === "guest" ? 1 : 0, "lost");
   if (role === "local") gesture(1, "lost");
 });
-$("solo").onclick = () => start("solo");
-$("local").onclick = () => start("local");
+$("learn").onclick = () => {
+  lessonFromLobby = false;
+  start("practice");
+};
+$("practiceDuo").onclick = () => {
+  pair.close();
+  lessonFromLobby = true;
+  start("practice");
+};
+$("solo").onclick = () => {
+  lessonFromLobby = false;
+  let seen = false;
+  try {
+    seen = localStorage.getItem("sf-flight-school") === "1";
+  } catch {}
+  start(seen ? "solo" : "practice");
+};
+$("skipLesson").onclick = () => {
+  markPracticed();
+  if (lessonFromLobby) {
+    home();
+    lobby();
+  } else start("solo");
+};
+$("lessonDuo").onclick = () => {
+  home();
+  lobby();
+};
+$("local").onclick = () => {
+  pair.close();
+  start("local");
+};
 function lobby() {
   show("lobby");
   audio.start();
   $("roomstatus").textContent = "";
   $("copy").hidden = true;
+  $("practiceDuo").disabled = false;
+  $("retry").hidden = true;
+  $("join").disabled = $("host").disabled = false;
+  $("manual").open = false;
 }
 $("duo").onclick = lobby;
 $("back").onclick = home;
@@ -608,6 +754,10 @@ $("host").onclick = () => {
   $("copy").hidden = true;
   $("roomstatus").textContent = "Opening a free room…";
   pair.room();
+};
+$("retry").onclick = () => {
+  if (pair.host) $("host").click();
+  else $("joinform").requestSubmit();
 };
 $("joinform").onsubmit = (e) => {
   e.preventDefault();
@@ -638,6 +788,8 @@ $("copy").onclick = async () => {
 for (const name of ["offer", "answer", "accept"])
   $(name).onclick = async () => {
     try {
+      $("retry").hidden = $("copy").hidden = true;
+      $("join").disabled = $("host").disabled = false;
       $("roomstatus").textContent = "Preparing direct connection…";
       const result = await pair.direct(name, $("signal").value);
       if (result) $("signal").value = result;
@@ -677,9 +829,31 @@ $("camera").onclick = async () => {
         else if (action === "hold") pulse(i);
       },
       role === "local",
+      (slots, pressed) => {
+        if (token !== camToken) return;
+        paintHands($("bones"), $("cam"), slots, pressed, role === "guest");
+        const labels = slots.flatMap((hand, i) =>
+          hand
+            ? [
+                (role === "local" ? (i ? "Jade · " : "Amber · ") : "") +
+                  (pressed[i] ? "Pinching" : "Hand tracked"),
+              ]
+            : [],
+        );
+        const hint = labels.join(" / ") || "Show your palm to the camera";
+        if ($("handStatus").textContent !== hint)
+          $("handStatus").textContent = hint;
+      },
+      () => {
+        if (token === camToken) {
+          $("handView").hidden = false;
+          $("handStatus").textContent = "Camera on · loading hand tracking…";
+        }
+      },
     );
     if (token === camToken) {
       $("camera").textContent = "Hand on · stop";
+      $("handView").hidden = false;
       say("Move your palm to fly. Pinch thumb and index to pulse.");
     }
   } catch {
@@ -751,11 +925,11 @@ function saveClip() {
 try {
   render = await openStage(canvas, () => {
     home();
-    $("solo").disabled = $("duo").disabled = true;
+    $("learn").disabled = $("solo").disabled = $("duo").disabled = true;
     $("status").textContent =
       "Graphics device disconnected. Reload to play again.";
   });
-  $("solo").disabled = $("duo").disabled = false;
+  $("learn").disabled = $("solo").disabled = $("duo").disabled = false;
   $("status").textContent = "";
   requestAnimationFrame(frame);
   const code = new URL(location.href).searchParams.get("room");

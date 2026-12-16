@@ -10,7 +10,7 @@
     <title>Shadow Foundry · The Lantern Coast</title>
     <link rel="stylesheet" href="style.css" />
     <script defer src="lib/peerjs.min.js"></script>
-    <script type="module" src="game.js?v=phoenix"></script>
+    <script type="module" src="game.js?v=flight-school"></script>
   </head>
   <body>
     <canvas id="sea" aria-label="The Lantern Coast"></canvas>
@@ -32,6 +32,7 @@
         <div class="actions">
           <button class="gold" id="solo" disabled>Fly solo ↗</button
           ><button id="duo" disabled>Play together</button>
+          <button id="learn" disabled>Flight school</button>
         </div>
         <p class="fine">Free to play · Mouse, touch or webcam</p>
       </section>
@@ -42,6 +43,7 @@
         <div class="actions">
           <button id="local">Shared keyboard</button
           ><button id="host" class="gold">Create online room</button>
+          <button id="practiceDuo">Practice the duet</button>
         </div>
         <form id="joinform">
           <label for="code">Room code</label>
@@ -51,10 +53,11 @@
               maxlength="6"
               autocomplete="off"
               placeholder="ABC234"
-            /><button>Join room</button>
+            /><button id="join">Join room</button>
           </div>
         </form>
         <p id="roomstatus" role="status"></p>
+        <button id="retry" hidden>Try again</button>
         <button id="copy" hidden>Copy invite link</button>
         <details id="manual">
           <summary>Direct connection</summary>
@@ -80,6 +83,16 @@
           <div class="score" id="count"></div>
         </div>
         <div id="objective"></div>
+        <div id="lesson" hidden>
+          <progress
+            id="lessonProgress"
+            max="4"
+            value="0"
+            aria-label="Flight school progress"
+          ></progress>
+          <button id="skipLesson">Skip practice →</button>
+          <button id="lessonDuo" hidden>Play together</button>
+        </div>
         <div id="toast" role="status"></div>
         <div class="foot">
           <div>
@@ -101,6 +114,11 @@
       </section>
       <p id="status" role="status">Opening the coast…</p>
     </main>
-    <video id="cam" muted playsinline hidden></video>
+    <figure id="handView" hidden aria-label="Your local camera preview">
+      <div>
+        <video id="cam" muted playsinline></video><canvas id="bones"></canvas>
+      </div>
+      <figcaption id="handStatus">Looking for your hand…</figcaption>
+    </figure>
   </body>
 </html>

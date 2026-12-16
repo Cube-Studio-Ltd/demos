@@ -10,6 +10,7 @@ export class Pair {
     this.conn?.close();
     this.peer?.destroy();
     this.pc?.close();
+    clearTimeout(this.deadline);
     this.conn = this.peer = this.pc = null;
   }
   room(code) {
@@ -24,7 +25,31 @@ export class Pair {
         (n) => alphabet[n % alphabet.length],
       ).join("");
     const prefix = "sf-coast-v2-";
-    const peer = new Peer(this.host ? prefix + id : undefined, { debug: 0 });
+    let started = false;
+    const fail = (msg) => {
+      if (token !== this.epoch) return;
+      this.close();
+      if (started) this.onClose();
+      else this.note(msg, null, "failed");
+    };
+    const timeout = (ms, msg) => {
+      clearTimeout(this.deadline);
+      this.deadline = setTimeout(() => fail(msg), ms);
+    };
+    this.note("Connecting to the room service…", null, "busy");
+    timeout(
+      12000,
+      "Room service did not respond. Check your connection and retry.",
+    );
+    let peer;
+    try {
+      peer = new Peer(this.host ? prefix + id : undefined, { debug: 0 });
+    } catch {
+      fail(
+        "WebRTC could not start in this browser. Try a current Chrome or Edge.",
+      );
+      return;
+    }
     this.peer = peer;
     const attach = (conn) => {
       if (this.conn) {
@@ -32,8 +57,32 @@ export class Pair {
         return;
       }
       this.conn = conn;
+      let replied = false;
+      const progress = () => {
+        if (
+          replied ||
+          started ||
+          token !== this.epoch ||
+          !conn.peerConnection?.remoteDescription
+        )
+          return;
+        replied = true;
+        this.note(
+          "Partner found. Opening the WebRTC connection…",
+          null,
+          "busy",
+        );
+      };
+      conn.peerConnection?.addEventListener("signalingstatechange", progress);
+      progress();
+      timeout(
+        20000,
+        "The peer connection did not open within 20 seconds. Keep both tabs open and retry. If it repeats, try another network.",
+      );
       conn.on("open", () => {
         if (token !== this.epoch) return;
+        clearTimeout(this.deadline);
+        started = true;
         this.send = (data) => conn.send(data);
         this.onOpen(this.host);
       });
@@ -41,33 +90,63 @@ export class Pair {
         if (token === this.epoch) this.onData(data);
       });
       conn.on("close", () => {
-        if (token === this.epoch) this.onClose();
+        fail(
+          "The room closed or is already in use. Ask your friend for a fresh code.",
+        );
       });
       conn.on("error", () => {
-        if (token === this.epoch)
-          this.note("Connection failed. Try a new room or Direct connection.");
+        fail(
+          "The peer connection failed. Keep the host tab open and retry, or try another network.",
+        );
       });
     };
     peer.on("open", () => {
       if (token !== this.epoch) return;
+      clearTimeout(this.deadline);
       if (this.host)
         this.note(
           "Room " + id + " is open. Send the invite to your friend.",
           id,
         );
-      else
+      else {
+        this.note(
+          "Room service connected. Contacting room " + id + "…",
+          null,
+          "busy",
+        );
         attach(
           peer.connect(prefix + id, { reliable: true, serialization: "json" }),
         );
+      }
     });
     peer.on("connection", (conn) => {
       if (this.host && token === this.epoch) attach(conn);
       else conn.close();
     });
     peer.on("error", (err) => {
-      if (token === this.epoch)
-        this.note(
-          "Room service: " + err.type + ". Try again or use Direct connection.",
+      if (
+        started &&
+        ["network", "server-error", "socket-error", "socket-closed"].includes(
+          err.type,
+        )
+      )
+        return;
+      fail(
+        err.type === "peer-unavailable"
+          ? "Room " +
+              id +
+              " was not found. Check the code and ask the host to keep their room open."
+          : err.type === "unavailable-id"
+            ? "That room code is taken. Create another room."
+            : "Room service error (" +
+              err.type +
+              "). Try again or use Direct connection.",
+      );
+    });
+    peer.on("disconnected", () => {
+      if (!started)
+        fail(
+          "Lost the room service connection. Create or join the room again.",
         );
     });
   }

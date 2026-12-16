@@ -241,8 +241,65 @@ export class Chimes {
     );
   }
 }
+// Landmark coordinates are normalized to the uncropped camera frame.
+export function paintHands(canvas, video, slots, pressed, jade) {
+  const w = video.videoWidth,
+    h = video.videoHeight;
+  if (!w || !h) return;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+  const chains = [
+    [0, 1, 2, 3, 4],
+    [0, 5, 6, 7, 8],
+    [5, 9, 13, 17, 0],
+    [9, 10, 11, 12],
+    [13, 14, 15, 16],
+    [17, 18, 19, 20],
+  ];
+  slots.forEach((hand, slot) => {
+    if (!hand) return;
+    ctx.strokeStyle = slot === 1 || jade ? "#69f9e4" : "#ffcf71";
+    ctx.lineWidth = w * 0.009;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    for (const chain of chains) {
+      chain.forEach((n, i) => {
+        const x = hand[n].x * w,
+          y = hand[n].y * h;
+        if (i) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      });
+    }
+    ctx.stroke();
+    for (const [i, pt] of hand.entries()) {
+      ctx.fillStyle =
+        pressed[slot] && [4, 8].includes(i) ? "#ffab26" : "#fffbe6";
+      ctx.beginPath();
+      ctx.arc(
+        pt.x * w,
+        pt.y * h,
+        w * ([4, 8].includes(i) ? 0.014 : 0.009),
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+  });
+}
 export class Wings {
-  async enable(video, move, cast, shared = false) {
+  async enable(
+    video,
+    move,
+    cast,
+    shared = false,
+    preview = () => {},
+    cameraReady = () => {},
+  ) {
     this.stop();
     const token = this.token;
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -255,6 +312,7 @@ export class Wings {
     }
     this.stream = stream;
     video.srcObject = stream;
+    cameraReady();
     await video.play();
     const { FilesetResolver, HandLandmarker } = await import(
       "./lib/vision.mjs"
@@ -297,6 +355,7 @@ export class Wings {
           pressed[slot] = false;
         }
       });
+      preview(slots, pressed);
     }, 75);
   }
   stop() {

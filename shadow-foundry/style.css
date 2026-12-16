@@ -309,3 +309,59 @@ input {
     margin-left: 6vw;
   }
 }
+#handView {
+  pointer-events: none;
+  position: fixed;
+  right: 3vw;
+  bottom: calc(3vh + 56px);
+  width: clamp(126px, 15vw, 215px);
+  margin: 0;
+  overflow: hidden;
+  background: #102430ed;
+  border: 1px solid #f4daa57d;
+  border-radius: 12px;
+  box-shadow: 0 6px 22px #07172365;
+}
+#handView div {
+  position: relative;
+  line-height: 0;
+}
+#cam {
+  width: 100%;
+  height: auto;
+  transform: scaleX(-1);
+}
+#bones {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: scaleX(-1);
+}
+#handStatus {
+  padding: 4px 8px;
+  color: #fff2cb;
+  font:
+    11px/1.4 Inter,
+    sans-serif;
+}
+#lesson {
+  margin: 8px 4vw;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#lessonProgress {
+  width: 80px;
+  accent-color: #ffce83;
+}
+@media (max-width: 620px) {
+  #handView {
+    bottom: 120px;
+    right: 3vw;
+    width: 118px;
+  }
+  #lesson {
+    flex-wrap: wrap;
+  }
+}

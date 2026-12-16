@@ -4,6 +4,8 @@ Petualangan browser gratis untuk satu atau dua pemain. Burung kertas memungut se
 
 ## Memainkan satu putaran
 
+**Flight school** mengajarkan terbang, mengirim pulse, menahan cubitan dan melepas phoenix dengan burung pemandu. Latihan muncul saat pertama kali memilih solo, bisa dilewati, dan bisa diulang dari judul atau dari lobi lewat **Practice the duet**. Setelah **Use hand** aktif, pojok layar menampilkan kamera lokal, 21 titik tiap tangan, dan status cubitan.
+
 1. Buka `/shadow-foundry/` dari galeri di browser yang mendukung WebGPU. Pilih **Fly solo** atau **Play together**.
 2. Di Paper Marsh, arahkan burung dengan mouse, sentuhan, atau tombol panah. Dekati lingkaran dan tekan Space atau klik untuk mengirim denyut cahaya. Berdiam sebentar di dalam lingkaran juga memungut cahaya.
 3. Di Bellwater Reach cahaya mulai bergerak. Di Lantern Spire gerakannya makin cepat. Denyut tepat di pusat lingkaran memperoleh _perfect pulse_.
