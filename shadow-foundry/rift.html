@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#171329" />
     <title>Rift Arcade · Shadow Foundry</title>
     <link rel="stylesheet" href="rift.css?v=signs" />
-    <script type="module" src="rift.js?v=signs"></script>
+    <script type="module" src="rift.js?v=hand-arts"></script>
   </head>
   <body>
     <canvas id="world" aria-hidden="true"></canvas
@@ -39,6 +39,8 @@
             <button id="blade">Slash · Space</button
             ><button id="ward">Ward · W</button
             ><button id="nova">Nova · E</button>
+            <button id="slotQ">Skybreaker · Q</button
+            ><button id="slotR">Meteor Heel · R</button>
           </div>
         </div>
         <div class="settings">
@@ -78,12 +80,24 @@
           <div>
             <strong id="lessonName"></strong>
             <p id="lessonHint"></p>
+            <canvas
+              id="artDemo"
+              width="240"
+              height="112"
+              aria-label="Technique preview"
+            ></canvas>
             <div id="lessonResult" role="status"></div>
             <button id="dojoCam">Start camera</button>
+            <button id="equipQ">Equip Q</button
+            ><button id="equipR">Equip R</button>
           </div>
           <div id="dojoFeed"></div>
         </div>
         <p id="progress"></p>
+        <details>
+          <summary>Combo recipes · 3 seconds</summary>
+          <ul id="recipes"></ul>
+        </details>
         <div id="signList"></div>
       </section>
     </dialog>

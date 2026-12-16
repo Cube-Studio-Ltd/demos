@@ -1,8 +1,105 @@
 import { openStage, Chimes, Wings, paintHands } from "./stage.js?v=rift";
 import { book, byId, HandSigns } from "./signs.mjs";
+import { arts, recipes, linkWindow } from "./arts.mjs";
+import { HandCombat } from "./combat.mjs";
+import { drawArt } from "./art-fx.mjs";
 const $ = (id) => document.getElementById(id),
   canvas = $("arena"),
   ctx = canvas.getContext("2d");
+let combat = new HandCombat(),
+  artEffects = [];
+const slots = { Q: "punch-up", R: "punch-down" };
+const demoCtx = $("artDemo").getContext("2d");
+let demoStart = 0;
+const echoSigns = [
+  ["one", "peace", "three"],
+  ["pinch", "palm", "horns"],
+  ["two", "four", "love"],
+  ["pinky", "thumb-up", "thumb-down"],
+];
+function verse() {
+  return echoSigns[Math.min(game.score, echoSigns.length - 1)];
+}
+function showArt(id, x, y, combo) {
+  const art = arts.get(id);
+  artEffects.push({ id, x, y, combo, born: t });
+  if (artEffects.length > 40) artEffects.shift();
+  sound.tone(
+    art.pitch,
+    0.38,
+    0,
+    0.28,
+    id.startsWith("punch") ? "triangle" : "sine",
+  );
+  sound.tone(art.pitch * (id === "punch-down" ? 0.5 : 1.5), 0.5, 0.08, 0.22);
+  if (combo) {
+    sound.phoenix(1);
+    stage.fx = [x, y, 0];
+    burst(combo === "slam" ? "impact" : "hit", x, y, art.color);
+  }
+}
+function useArt(id) {
+  if (scene !== "fight") return;
+  if (trial.id === "echo") {
+    if (game.echo.playing) return;
+    const note = verse().indexOf(id);
+    showArt(id, aim.x, aim.y);
+    if (note >= 0) answer(syllables[note]);
+    else
+      notice(
+        "Echo this verse with " +
+          verse()
+            .map((i) => byId.get(i).name)
+            .join(", ") +
+          ".",
+      );
+    return;
+  }
+  const report = combat.cast(
+    id,
+    game,
+    trial.id,
+    { ...aim },
+    w / h,
+    strike,
+    showArt,
+  );
+  const follow = recipes.find((r) => r.first === id);
+  shout(report.message);
+  if (report.combo)
+    notice(
+      report.combo.name +
+        " · " +
+        combat.combos +
+        " combo" +
+        (combat.combos === 1 ? "" : "s") +
+        " landed",
+    );
+  else if (follow && !report.blocked)
+    notice(
+      follow.hint +
+        " · " +
+        byId.get(follow.last).name +
+        " within " +
+        linkWindow +
+        "s",
+    );
+  if (scene === "fight") hud();
+}
+for (const key of ["Q", "R"]) {
+  $("slot" + key).onclick = () => useArt(slots[key]);
+  $("equip" + key).onclick = () => {
+    slots[key] = selectedSign.id;
+    $("slot" + key).textContent = arts.get(selectedSign.id).name + " · " + key;
+    $("lessonResult").textContent = "Equipped on " + key;
+  };
+}
+for (const r of recipes) {
+  const li = document.createElement("li");
+  li.textContent =
+    byId.get(r.first).name + " → " + byId.get(r.last).name + " · " + r.name;
+  $("recipes").append(li);
+}
 const sound = new Chimes(),
   wings = new Wings(),
   tau = Math.PI * 2;
@@ -162,6 +259,8 @@ function stars() {
 }
 function begin(o) {
   stopInput();
+  combat = new HandCombat();
+  artEffects = [];
   trial = o;
   game = {
     hp: 4,
@@ -264,12 +363,24 @@ function end(win) {
     Math.ceil(game.elapsed) +
     " seconds. " +
     (win ? "" : "Try again with a fresh spell charge.");
+  if (combat.combos)
+    $("report").textContent +=
+      " · " +
+      combat.combos +
+      " hand-art combo" +
+      (combat.combos === 1 ? "" : "s");
   $("primary").textContent = "Play again";
   if (win) sound.finale();
   else sound.tone(98, 0.9);
 }
 function damage() {
   if (scene !== "fight") return;
+  if (combat.barrier > game.elapsed) {
+    combat.barrier = 0;
+    showArt("love", 0.5, 0.66);
+    shout("Heart Pact absorbed the hit");
+    return;
+  }
   game.hp--;
   game.chain = 0;
   burst("hurt", 0.5, 0.66, "#ff777e");
@@ -338,7 +449,7 @@ function sing(note) {
   const word = syllables[note];
   burst(word, 0.28 + note * 0.22, 0.49, colors[note]);
   sound.tone([329.63, 440, 659.25][note], 0.52, 0, 0.45, "triangle");
-  shout(word.toUpperCase());
+  shout(wings.model ? byId.get(verse()[note]).name : word.toUpperCase());
 }
 function answer(spell) {
   const e = game.echo;
@@ -416,6 +527,11 @@ function cast(spell) {
 function update(dt) {
   const g = game;
   g.elapsed += dt;
+  combat.tick(g);
+  if (scene !== "fight") return;
+  const motionDt = combat.slow > g.elapsed ? dt * 0.32 : dt;
+  if (trial.id === "stars")
+    g.limit += combat.stall > g.elapsed ? dt : dt - motionDt;
   if (trial.id === "stars" && g.ward > 0) g.limit += Math.min(dt, g.ward);
   for (const k of ["ward", "wardCd", "slashCd", "exposed"])
     g[k] = Math.max(0, g[k] - dt);
@@ -432,13 +548,14 @@ function update(dt) {
       }
     }
   } else if (trial.id === "ninja") {
-    g.next -= dt;
+    g.next -= motionDt;
     if (g.next <= 0 && g.score + g.nodes.length < trial.goal) {
       g.next = Math.max(0.62, 1.25 - g.score * 0.04);
       g.nodes.push(make(random(0.19, 0.81), random(0.31, 0.62), 4.6));
     }
     for (const n of [...g.nodes]) {
-      n.age += dt;
+      if (n.frozen > g.elapsed || n.airUntil > g.elapsed) continue;
+      n.age += motionDt;
       n.x = n.bx + 0.055 * Math.sin(n.phase + n.age * 1.5);
       n.y = n.by + 0.035 * Math.cos(n.age * 1.8 + n.phase);
       if (n.age >= n.life) {
@@ -454,7 +571,8 @@ function update(dt) {
     }
   } else if (trial.id === "mirror") {
     if (g.exposed === 0) {
-      g.cycle += dt;
+      if (combat.stall <= g.elapsed && !(g.nodes[0].airUntil > g.elapsed))
+        g.cycle += motionDt;
       if (g.cycle >= 3.05) {
         g.cycle = 0;
         if (g.ward > 0) {
@@ -574,6 +692,11 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (e.code === "Space" && e.target.tagName === "BUTTON") e.target.blur();
+  if (e.code === "KeyQ" || e.code === "KeyR") {
+    e.preventDefault();
+    useArt(slots[e.code.slice(-1)]);
+    return;
+  }
   if (["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"].includes(e.code)) {
     e.preventDefault();
     const a = game.nodes.filter(
@@ -665,14 +788,13 @@ let selectedSign = book[0],
   lastSignTime = -Infinity,
   resumeAfterDojo = false;
 function actionName(sign) {
-  return sign.spell === "aim"
-    ? "Slash / aimed Echo note"
-    : sign.spell[0].toUpperCase() + sign.spell.slice(1);
+  return arts.get(sign.id).name;
 }
 function chooseSign(sign) {
   selectedSign = sign;
+  demoStart = performance.now();
   $("lessonName").textContent = sign.name + " · " + actionName(sign);
-  $("lessonHint").textContent = sign.hint;
+  $("lessonHint").textContent = sign.hint + " " + arts.get(sign.id).hint;
   $("lessonResult").textContent = "Try this sign.";
   for (const b of $("signList").children)
     b.setAttribute("aria-pressed", String(b.dataset.sign === sign.id));
@@ -723,16 +845,7 @@ function readSigns(slots, pressed) {
         $("lessonResult").textContent =
           "Detected " + sign.name + ". Try " + selectedSign.name + ".";
     } else if (scene === "fight") {
-      const spell =
-        sign.spell === "aim"
-          ? trial.id === "echo"
-            ? syllables[clamp(Math.round((aim.x - 0.28) / 0.22), 0, 2)]
-            : "slash"
-          : sign.spell;
-      if (id.startsWith("swipe-") && trial.id === "ninja") {
-        const stroke = signs.travel;
-        sweep(aim.x - stroke.dx, aim.y - stroke.dy);
-      } else cast(spell);
+      useArt(id);
     }
   } else if (!slots[0] || now - lastSignTime > 1500) {
     $("signStatus").textContent = slots[0]
@@ -765,7 +878,9 @@ $("dojoCam").onclick = $("hand").onclick = async () => {
     if (token === handEpoch) {
       $("hand").textContent = "Hand on · stop";
       $("dojoCam").textContent = "Stop camera";
-      notice("Pinch to slash, show peace to ward, or punch down for Nova.");
+      notice(
+        "Punch up to launch. Punch down before the spirit lands for Skyfall.",
+      );
     }
   } catch {
     if (token === handEpoch) {
@@ -1084,7 +1199,11 @@ function paint(dt) {
         ctx.fillStyle = "#fff1d0";
         ctx.font = "bold " + Math.max(13, unit * 0.028) + "px monospace";
         ctx.textAlign = "center";
-        ctx.fillText(syllables[i].toUpperCase(), x, y + 5);
+        ctx.fillText(
+          wings.model ? byId.get(verse()[i]).name : syllables[i].toUpperCase(),
+          x,
+          y + 5,
+        );
       }
     } else if (trial.id === "mirror") {
       const n = g.nodes[0];
@@ -1190,6 +1309,37 @@ function paint(dt) {
     rune(w * 0.75, h * 0.43, unit * 0.126, colors[2], 14, t * 0.19);
   }
   effects(dt);
+  artEffects = artEffects.filter((e) => t - e.born < (e.combo ? 1.55 : 1.05));
+  for (const e of artEffects)
+    drawArt(ctx, e.id, e.x * w, e.y * h, unit * 0.14, t - e.born, e.combo);
+  if (scene === "fight" && trial.id !== "echo") {
+    for (const n of game.nodes) {
+      const x = n.x * w,
+        y = n.y * h;
+      if (n.frozen > game.elapsed)
+        rune(x, y, unit * 0.055, "#a7ddff", 4, -t * 0.6);
+      if (n.marked > game.elapsed)
+        ring(
+          x,
+          y,
+          unit * (0.04 + 0.035 * (n.marked - game.elapsed)),
+          "#ff698c",
+          2,
+        );
+      if (n.airBase != null) {
+        ctx.save();
+        ctx.setLineDash([3, 6]);
+        line(x, y + unit * 0.036, x, n.airBase * h, "#b6faff", 1.8);
+        ctx.restore();
+        ctx.fillStyle = "#cfffff";
+        ctx.font = "bold 12px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("AIRBORNE", x, y - unit * 0.07);
+      }
+      if (combat.thread?.n === n && combat.thread.until > game.elapsed)
+        line(aim.x * w, aim.y * h, x, y, "#d7a8ec", 1.6);
+    }
+  }
 }
 function frame(now) {
   const dt = Math.min(0.09, (now - previous) / 1000);
@@ -1202,6 +1352,17 @@ function frame(now) {
   if (t > messageTime) $("msg").textContent = "";
   render(stage, scene === "menu" ? 0 : 1, t);
   paint(tick);
+  if ($("dojo").open) {
+    demoCtx.clearRect(0, 0, 240, 112);
+    drawArt(
+      demoCtx,
+      selectedSign.id,
+      120,
+      68,
+      43,
+      Math.min(0.98, ((now - demoStart) / 1000) % 1.4),
+    );
+  }
   requestAnimationFrame(frame);
 }
 for (const o of trials) {

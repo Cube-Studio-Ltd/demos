@@ -1,58 +1,35 @@
 // Directions refer to the mirrored preview. Distances use camera pixel aspect
 // and palm size so thresholds scale with the player and their camera.
 const signs = [
-  ["one", "One", "Raise only the index finger.", "slash"],
-  ["peace", "Peace", "Spread index and middle fingers into a V.", "ward"],
-  [
-    "two",
-    "Twin blade",
-    "Keep index and middle extended close together.",
-    "slash",
-  ],
-  ["three", "Three", "Extend index, middle and ring together.", "nova"],
-  ["four", "Four", "Extend four fingers with your thumb tucked.", "ward"],
-  ["palm", "Open palm", "Spread all five fingers and hold still.", "ward"],
-  [
-    "thumb-up",
-    "Thumbs up",
-    "Close four fingers and point the thumb up.",
-    "ward",
-  ],
-  [
-    "thumb-down",
-    "Thumbs down",
-    "Close four fingers and point the thumb down.",
-    "nova",
-  ],
-  ["horns", "Horns", "Extend index and pinky, with thumb tucked.", "nova"],
-  ["love", "Love", "Extend thumb, index and pinky.", "ward"],
-  ["shaka", "Shaka", "Extend only thumb and pinky.", "ward"],
-  ["pinky", "Pinky", "Raise only your pinky.", "slash"],
-  ["l-shape", "L sign", "Extend index and thumb in an L.", "slash"],
-  ["tripod", "Tripod", "Extend thumb, index and middle.", "nova"],
-  [
-    "pinch",
-    "Pinch",
-    "Touch thumb to index; keep the other fingertips apart.",
-    "aim",
-  ],
+  ["one", "One", "Raise only the index finger."],
+  ["peace", "Peace", "Spread index and middle fingers into a V."],
+  ["two", "Twin blade", "Keep index and middle extended close together."],
+  ["three", "Three", "Extend index, middle and ring together."],
+  ["four", "Four", "Extend four fingers with your thumb tucked."],
+  ["palm", "Open palm", "Spread all five fingers and hold still."],
+  ["thumb-up", "Thumbs up", "Close four fingers and point the thumb up."],
+  ["thumb-down", "Thumbs down", "Close four fingers and point the thumb down."],
+  ["horns", "Horns", "Extend index and pinky, with thumb tucked."],
+  ["love", "Love", "Extend thumb, index and pinky."],
+  ["shaka", "Shaka", "Extend only thumb and pinky."],
+  ["pinky", "Pinky", "Raise only your pinky."],
+  ["l-shape", "L sign", "Extend index and thumb in an L."],
+  ["tripod", "Tripod", "Extend thumb, index and middle."],
+  ["pinch", "Pinch", "Touch thumb to index; keep the other fingertips apart."],
   [
     "middle-pinch",
     "Middle pinch",
     "Touch thumb to middle fingertip with index extended.",
-    "ward",
   ],
   [
     "ring-pinch",
     "Ring pinch",
     "Touch thumb to ring fingertip with index extended.",
-    "nova",
   ],
   [
     "pinky-pinch",
     "Pinky pinch",
     "Touch thumb to pinky fingertip with index extended.",
-    "slash",
   ],
 ];
 for (const [form, label] of [
@@ -64,20 +41,12 @@ for (const [form, label] of [
       form + "-" + dir,
       form[0].toUpperCase() + form.slice(1) + " " + dir,
       "Move a " + label + " quickly " + dir + " across the preview.",
-      form === "swipe"
-        ? "slash"
-        : dir === "down"
-          ? "nova"
-          : dir === "up"
-            ? "ward"
-            : "slash",
     ]);
 }
-export const book = signs.map(([id, name, hint, spell]) => ({
+export const book = signs.map(([id, name, hint]) => ({
   id,
   name,
   hint,
-  spell,
 }));
 export const byId = new Map(book.map((g) => [g.id, g]));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
