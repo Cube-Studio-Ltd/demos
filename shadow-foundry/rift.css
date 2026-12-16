@@ -354,3 +354,4 @@ video,
 #signList .learned::after {
   content: " ✓";
 }
+a.gate{display:inline-block;padding:10px 16px;background:#ffba88;color:#231327;font-weight:750;text-decoration:none;border-radius:8px;margin:5px 0}

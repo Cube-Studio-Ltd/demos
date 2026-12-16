@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#221325" />
+    <title>The Hollow · Shadow Foundry</title>
+    <link rel="stylesheet" href="hollow.css" />
+    <script defer src="../three.min.js"></script>
+    <script defer src="lib/peerjs.min.js"></script>
+    <script type="module" src="hollow.js"></script>
+  </head>
+  <body>
+    <canvas
+      id="world"
+      aria-label="Three dimensional ruins of the Hollow"
+    ></canvas>
+    <div class="grain"></div>
+    <header>
+      <a href="./">← SHADOW FOUNDRY</a>
+      <div>
+        <button id="av">Camera + voice</button><button id="mix">Sound on</button
+        ><button id="exit" hidden>Leave</button>
+      </div>
+    </header>
+    <main id="home">
+      <small>SHADOW FOUNDRY / THE RUIN DISTRICT</small>
+      <h1>The<br /><i>Hollow</i></h1>
+      <p>A city built to come apart.</p>
+      <div class="modes">
+        <button data-mode="sandbox">
+          <b>Free ruin ↗</b><span>Destroy & rebuild</span></button
+        ><button data-mode="siege">
+          <b>Endless siege ↗</b><span>Hold the heart</span></button
+        ><button id="coop">
+          <b>Co-op ruin ↗</b><span>Two players online</span>
+        </button>
+      </div>
+      <p class="meta" id="load">Opening the gate…</p>
+    </main>
+    <section id="lobby" class="panel" hidden>
+      <small>FREE RUIN / ONLINE</small>
+      <h2>Break it together.</h2>
+      <button id="host">Create room</button>
+      <button id="invite" hidden>Copy invite</button>
+      <form id="join">
+        <label>Room code <input id="code" maxlength="6" /></label
+        ><button>Join</button>
+      </form>
+      <p id="net" role="status"></p>
+      <button id="back">Back</button>
+    </section>
+    <section id="hud" hidden>
+      <div id="top">
+        <small id="label"></small><b id="score"></b><span id="hp"></span
+        ><span id="guide"></span>
+      </div>
+      <div id="impact" aria-live="polite"></div>
+      <div id="cursor"></div>
+      <div class="dock">
+        <nav id="walk" aria-label="Move">
+          <button data-walk="KeyW" aria-label="Forward">↑</button
+          ><button data-walk="KeyA" aria-label="Left">←</button
+          ><button data-walk="KeyS" aria-label="Back">↓</button
+          ><button data-walk="KeyD" aria-label="Right">→</button>
+        </nav>
+        <div id="keys">
+          Aim + click to cast · WASD move · drag to orbit · wheel zoom
+        </div>
+        <div>
+          <button id="prev" aria-label="Previous art">‹</button
+          ><button id="arts"></button
+          ><button id="next" aria-label="Next art">›</button
+          ><button id="fire">Cast</button><button id="rebuild">Rebuild</button>
+        </div>
+      </div>
+    </section>
+    <dialog id="book">
+      <button id="close">Close</button>
+      <h2>Grimoire</h2>
+      <p>
+        Cast with a hand sign, say the art name, or select one and click the
+        world.
+      </p>
+      <div id="list"></div>
+    </dialog>
+    <section id="over" class="panel" hidden>
+      <small>ENDLESS SIEGE</small>
+      <h2>The heart fell.</h2>
+      <p id="result"></p>
+      <button id="retry">Fight again</button> <button id="done">Return</button>
+    </section>
+    <figure id="preview" hidden>
+      <video id="cam" muted playsinline></video><canvas id="bones"></canvas>
+    </figure>
+    <output id="media"></output>
+  </body>
+</html>

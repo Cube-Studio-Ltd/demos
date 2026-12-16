@@ -1,0 +1,1197 @@
+import { renderer } from "./hollow-render.js";
+import { City, district } from "./hollow-world.mjs";
+import { Score } from "./hollow-audio.js";
+import { Pair } from "./link.js?v=hollow";
+import { Wings, paintHands } from "./stage.js?v=hollow";
+import { book, HandSigns } from "./signs.mjs";
+import { arts, followUp } from "./arts.mjs";
+const $ = (s) => document.getElementById(s),
+  limit = (n, a, b) => Math.max(a, Math.min(b, n)),
+  tau = Math.PI * 2;
+const world = $("world"),
+  city = new City(),
+  music = new Score(),
+  wings = new Wings(),
+  signs = new HandSigns();
+const aim = { u: 0.5, v: 0.52 },
+  camera = { x: 0, z: 0, yaw: 0.48, zoom: 27, shake: 0 },
+  player = { x: 0, z: 0 },
+  mate = { x: 0, z: 0 };
+const ids = book.map((s) => s.id);
+let selected = ids.indexOf("punch-down"),
+  screen = "home",
+  mode = "",
+  role = "",
+  gpu,
+  ready = false;
+let t = 0,
+  previous = performance.now(),
+  heat = 0,
+  kills = 0,
+  ruins = 0,
+  hp = 100,
+  elapsed = 0,
+  spawn = 0,
+  nextEnemy = 0,
+  foes = [],
+  lastCombo = {},
+  lastCast = -10,
+  lastPeerCast = -10,
+  lastSync = 0,
+  room = "",
+  pointer = null,
+  held = false,
+  mediaToken = 0,
+  rec = null,
+  stream = null,
+  avOn = false,
+  micOk = false,
+  mediaMode = "off",
+  restoreAt = 0;
+let blasts = [],
+  debris = [],
+  keys = new Set(),
+  lastTip = 0,
+  lastHud = 0;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const profiles = {
+  one: ["beam", 12, 4],
+  peace: ["halo", 13, 2],
+  two: ["cross", 13, 3],
+  three: ["stars", 19, 3],
+  four: ["cage", 14, 2],
+  palm: ["push", 15, 3],
+  "thumb-up": ["well", 11, 1],
+  "thumb-down": ["brand", 14, 4],
+  horns: ["arc", 20, 3],
+  love: ["heart", 12, 1],
+  shaka: ["tide", 16, 3],
+  pinky: ["thread", 18, 2],
+  "l-shape": ["corner", 16, 3],
+  tripod: ["prism", 14, 2],
+  pinch: ["vortex", 12, 2],
+  "middle-pinch": ["hour", 15, 1],
+  "ring-pinch": ["mine", 16, 4],
+  "pinky-pinch": ["feather", 13, 2],
+  "punch-up": ["lift", 12, 3],
+  "punch-down": ["slam", 16, 4],
+  "punch-left": ["hook", 13, 3],
+  "punch-right": ["ram", 17, 4],
+  "swipe-up": ["reeds", 14, 3],
+  "swipe-down": ["rain", 16, 3],
+  "swipe-left": ["moon", 14, 3],
+  "swipe-right": ["fan", 15, 3],
+};
+let lesson = 0,
+  lastRitual = null,
+  shield = 0,
+  slow = 0,
+  focus = 0;
+function visible(id, yes) {
+  $(id).hidden = !yes;
+}
+function feedback(text) {
+  $("impact").textContent = text;
+  lastTip = t + 1.15;
+}
+function slots(i) {
+  selected = (i + ids.length) % ids.length;
+  $("arts").textContent = arts.get(ids[selected]).name;
+}
+slots(selected);
+$("prev").onclick = () => slots(selected - 1);
+$("next").onclick = () => slots(selected + 1);
+for (const sign of book) {
+  const b = document.createElement("button");
+  b.innerHTML = "<small>" + sign.name + "</small>" + arts.get(sign.id).name;
+  const hint = document.createElement("span");
+  hint.textContent = sign.hint;
+  b.append(hint);
+  b.onclick = () => {
+    slots(ids.indexOf(sign.id));
+    $("book").close();
+  };
+  $("list").append(b);
+}
+$("arts").onclick = () => {
+  $("book").showModal();
+};
+$("close").onclick = () => $("book").close();
+function cutaway(o) {
+  if (screen !== "play") return false;
+  const dx = o.x - camera.x,
+    dz = o.z - camera.z,
+    s = Math.sin(camera.yaw),
+    c = Math.cos(camera.yaw),
+    along = dx * s + dz * c;
+  return (
+    along > 1 &&
+    along < camera.zoom + o.w * 0.5 &&
+    Math.abs(dx * c - dz * s) < o.w * 0.72 + 1 &&
+    o.h > 2 + along * 0.4
+  );
+}
+function target() {
+  const candidates = city.near
+    .filter((o) => city.hp(o) > 0 && !cutaway(o))
+    .concat(foes.map((e) => ({ ...e, w: 2.7, d: 2.7, h: 4 })));
+  const hit = gpu.sight(aim.u, aim.v, candidates) || gpu.pick(aim.u, aim.v);
+  if (hit && Math.hypot(hit.x - player.x, hit.z - player.z) < 85)
+    return {
+      x: hit.x,
+      z: hit.z,
+      y: hit.body ? hit.body * 0.63 : hit.h ? 2 : 0.6,
+    };
+  return {
+    x: player.x - Math.sin(camera.yaw) * 15,
+    z: player.z - Math.cos(camera.yaw) * 15,
+    y: 2,
+  };
+}
+function colorOf(id) {
+  return parseInt(arts.get(id).color.slice(1), 16);
+}
+function shards(x, y, z, n, col, power) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * tau,
+      speed = (0.3 + Math.random()) * power,
+      life = 0.45 + Math.random() * 1.15;
+    debris.push({
+      x,
+      y,
+      z,
+      vx: Math.cos(a) * speed,
+      vy: (0.35 + Math.random()) * power,
+      vz: Math.sin(a) * speed,
+      col: i % 5 ? col : 0xffebb9,
+      s: 0.18 + Math.random() * 0.67,
+      life,
+      start: life,
+      spin: Math.random() * 7,
+    });
+  }
+  if (debris.length > 780) debris.splice(0, debris.length - 780);
+}
+function showCast(p, origin) {
+  if (Math.hypot(p.x - player.x, p.z - player.z) > 110) return;
+  const [shape, r] = profiles[p.id],
+    col = colorOf(p.id),
+    big = !!p.combo;
+  blasts.push({
+    ...p,
+    ox: origin.x,
+    oz: origin.z,
+    shape,
+    r: big ? r * 1.4 : r,
+    col,
+    age: 0,
+    life: big ? 1.7 : 1.08,
+  });
+  if (blasts.length > 30) blasts.shift();
+  shards(p.x, p.y, p.z, big ? 62 : 25, col, big ? 12 : 8);
+  camera.shake = Math.max(camera.shake, reduced ? 0 : big ? 0.72 : 0.3);
+  heat = Math.min(1, heat + 0.2);
+  music.blast(
+    arts.get(p.id).pitch,
+    big,
+    ["slam", "mine", "lift", "ram"].includes(shape),
+  );
+  feedback(p.combo || arts.get(p.id).name);
+}
+function ruin(o) {
+  if (Math.hypot(o.x - player.x, o.z - player.z) > 110) return;
+  shards(
+    o.x,
+    o.body * 0.55,
+    o.z,
+    Math.round(12 + o.body),
+    o.style.wall,
+    8 + o.w * 0.55,
+  );
+  blasts.push({
+    x: o.x,
+    y: 1,
+    z: o.z,
+    shape: "rubble",
+    age: 0,
+    life: 0.82,
+    col: o.style.glow,
+    r: o.w * 0.96,
+  });
+}
+function validatePoint(p, origin) {
+  return (
+    p &&
+    arts.has(p.id) &&
+    [p.x, p.y, p.z].every(Number.isFinite) &&
+    Math.hypot(p.x - origin.x, p.z - origin.z) < 91 &&
+    Math.abs(p.y) < 45
+  );
+}
+function apply(p, who, alreadyShown = false) {
+  const origin = who === "guest" ? mate : player;
+  if (!validatePoint(p, origin)) return;
+  const other = lastRitual;
+  const fusion =
+    role === "host" &&
+    other &&
+    other.who !== who &&
+    t - other.at <= 2 &&
+    Math.hypot(p.x - other.x, p.z - other.z) < 23;
+  const combo = fusion
+    ? { name: "Eclipse Convergence" }
+    : followUp(lastCombo[who], p.id, t);
+  lastRitual = fusion ? null : { who, at: t, x: p.x, z: p.z };
+  p = {
+    id: p.id,
+    x: p.x,
+    y: p.y,
+    z: p.z,
+    fusion: !!fusion,
+    combo: combo?.name || "",
+  };
+  lastCombo[who] = { id: p.id, at: t };
+  const [shape, r, base] = profiles[p.id],
+    radius = r * (fusion ? 2.2 : combo ? 1.65 : 1),
+    power = base + (combo ? 3 : 0) + (focus > t ? 1 : 0);
+  const targets = city.targets(p.x, p.z, radius);
+  let hits = targets;
+  if (["beam", "brand", "thread", "lift", "feather"].includes(shape) && !combo)
+    hits = targets.slice(0, shape === "beam" ? 2 : 1);
+  if (shape === "stars" && !combo) hits = targets.slice(0, 3);
+  if (shape === "well") hp = Math.min(100, hp + 5);
+  if (["halo", "heart", "cage"].includes(shape)) shield = t + 2;
+  if (shape === "hour") slow = t + 2;
+  if (shape === "prism") focus = t + 2;
+  const changes = [];
+  for (const o of hits) {
+    const v = Math.max(0, city.hp(o) - power);
+    city.damage.set(o.id, v);
+    changes.push([o.id, v]);
+    if (!v) {
+      ruins++;
+      ruin(o);
+    } else shards(o.x, o.body * 0.6, o.z, 5, o.style.trim, 5);
+  }
+  for (const e of foes) {
+    const d = Math.hypot(e.x - p.x, e.z - p.z);
+    if (d > radius) continue;
+    e.hp -= power;
+    if (shape === "push" || shape === "tide") {
+      const f = (shape === "push" ? 4 : -4) / Math.max(1, d);
+      e.x += (e.x - p.x) * f;
+      e.z += (e.z - p.z) * f;
+    }
+    if (e.hp <= 0) {
+      kills++;
+      shards(e.x, 2, e.z, 18, 0xff76ae, 9);
+    }
+  }
+  foes = foes.filter((e) => e.hp > 0);
+  if (!alreadyShown) showCast(p, origin);
+  if (role === "host") pair.send?.({ k: "event", p, who, changes, ruins });
+}
+function fire(id = ids[selected]) {
+  if (screen !== "play" || $("book").open || t - lastCast < 0.18) return;
+  lastCast = t;
+  if (lesson === 0) lesson = 1;
+  const p = { ...target(), id };
+  if (role === "guest") {
+    const combo = followUp(lastCombo.guest, id, t);
+    lastCombo.guest = { id, at: t };
+    showCast({ ...p, combo: combo?.name || "" }, player);
+    pair.send?.({ k: "cast", p });
+  } else apply(p, "host");
+}
+function resetCity() {
+  lastRitual = null;
+  city.damage.clear();
+  ruins = 0;
+  blasts = [];
+  debris = [];
+  lastCombo = {};
+}
+function rebuild() {
+  if (t < restoreAt) return;
+  restoreAt = t + 1;
+  if (role === "guest") {
+    pair.send?.({ k: "request-reset" });
+    return;
+  }
+  resetCity();
+  pair.send?.({ k: "reset" });
+  feedback("The city rises");
+}
+$("rebuild").onclick = rebuild;
+function start(kind, side = "") {
+  mode = kind;
+  role = side;
+  screen = "play";
+  keys.clear();
+  foes = [];
+  kills = 0;
+  elapsed = 0;
+  hp = 100;
+  spawn = 0.6;
+  heat = 0;
+  shield = slow = focus = 0;
+  lastPeerCast = lastCast = -10;
+  restoreAt = 0;
+  Object.assign(player, { x: side === "guest" ? 3 : 0, z: 0 });
+  Object.assign(mate, { x: 0, z: 0 });
+  Object.assign(camera, { x: player.x, z: 0, yaw: 0.48, zoom: 27, shake: 0 });
+  resetCity();
+  lesson = 0;
+  for (const id of ["home", "over", "lobby"]) visible(id, false);
+  visible("hud", true);
+  visible("exit", true);
+  visible("rebuild", kind === "sandbox");
+  $("label").textContent =
+    kind === "siege"
+      ? "ENDLESS SIEGE / DEFEND THE HEART"
+      : side
+        ? "FREE RUIN / ONLINE DUO"
+        : "FREE RUIN / SOLO";
+  music.start();
+  feedback(
+    kind === "siege"
+      ? "Protect the heart"
+      : side
+        ? "The gate is linked"
+        : "Break the skyline",
+  );
+}
+function home() {
+  screen = "home";
+  role = "";
+  mode = "";
+  pair.close();
+  keys.clear();
+  releaseMedia();
+  foes = [];
+  resetCity();
+  player.x = player.z = 0;
+  camera.x = camera.z = 0;
+  camera.zoom = 45;
+  for (const id of ["hud", "lobby", "over", "exit"]) visible(id, false);
+  visible("home", true);
+}
+function enterMedia() {
+  if (mediaMode === "off") enableMedia();
+  music.start();
+}
+for (const b of document.querySelectorAll("[data-mode]"))
+  b.onclick = () => {
+    enterMedia();
+    start(b.dataset.mode);
+  };
+$("retry").onclick = () => {
+  enterMedia();
+  start("siege");
+};
+$("done").onclick = $("exit").onclick = $("back").onclick = home;
+$("mix").onclick = () => {
+  $("mix").textContent = music.toggle() ? "Sound off" : "Sound on";
+};
+function lobby() {
+  screen = "lobby";
+  room = "";
+  visible("home", false);
+  visible("lobby", true);
+  visible("invite", false);
+  $("net").textContent = "Create a room or enter your friend's code.";
+  enterMedia();
+}
+$("coop").onclick = lobby;
+const pair = new Pair(
+  (isHost) => start("sandbox", isHost ? "host" : "guest"),
+  (m) => {
+    if (!m || screen !== "play") return;
+    if (m.k === "pos" && Number.isFinite(m.x) && Number.isFinite(m.z)) {
+      mate.x = m.x;
+      mate.z = m.z;
+    }
+    if (role === "host" && m.k === "cast" && t - lastPeerCast >= 0.15) {
+      lastPeerCast = t;
+      apply(m.p, "guest");
+    }
+    if (role === "host" && m.k === "request-reset") rebuild();
+    if (role === "guest" && m.k === "reset") {
+      resetCity();
+      feedback("The city rises");
+    }
+    if (
+      role === "guest" &&
+      m.k === "event" &&
+      validatePoint(m.p, m.who === "guest" ? player : mate) &&
+      Array.isArray(m.changes)
+    ) {
+      if (m.who !== "guest" || m.p.fusion)
+        showCast(m.p, m.who === "guest" ? player : mate);
+      for (const [id, v] of m.changes) {
+        if (typeof id !== "string" || !Number.isInteger(v)) continue;
+        const [a, b, i] = id.split(",").map(Number);
+        if (![a, b, i].every(Number.isInteger) || i < 0 || i > 3) continue;
+        if (Math.abs(a - city.cx) <= 4 && Math.abs(b - city.cz) <= 4) {
+          const o = city.tile(a, b).objects[i];
+          if (!v && city.hp(o) > 0) ruin(o);
+        }
+        city.damage.set(id, v);
+      }
+      ruins = m.ruins;
+    }
+  },
+  () => {
+    home();
+    $("load").textContent =
+      "Partner disconnected. Create a fresh room to play again.";
+  },
+  (msg, id) => {
+    $("net").textContent = msg;
+    if (id) {
+      room = id;
+      visible("invite", true);
+    }
+  },
+  "sf-hollow-v1-",
+);
+$("host").onclick = () => {
+  if (ready) pair.room();
+};
+$("join").onsubmit = (e) => {
+  e.preventDefault();
+  const c = $("code").value.trim().toUpperCase();
+  if (!/^[A-Z2-9]{6}$/.test(c)) {
+    $("net").textContent = "Use the six-character room code.";
+    return;
+  }
+  pair.room(c);
+};
+$("invite").onclick = async () => {
+  const url = new URL(location.href);
+  url.searchParams.set("room", room);
+  try {
+    await navigator.clipboard.writeText(url.href);
+    $("net").textContent = "Invite copied · " + room;
+  } catch {
+    $("net").textContent = url.href;
+  }
+};
+
+function releaseMedia() {
+  mediaToken++;
+  avOn = false;
+  micOk = false;
+  mediaMode = "off";
+  if (rec) {
+    rec.onend = null;
+    rec.abort();
+    rec = null;
+  }
+  wings.stop();
+  stream?.getTracks().forEach((track) => track.stop());
+  stream = null;
+  visible("preview", false);
+  $("media").textContent = "";
+  $("av").textContent = "Camera + voice";
+  signs.reset();
+}
+function listen(token) {
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Speech || !micOk || rec) return;
+  const voice = new Speech();
+  rec = voice;
+  voice.lang = "en-US";
+  voice.continuous = true;
+  voice.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const words = e.results[i][0].transcript
+        .toLowerCase()
+        .replace(/[^a-z0-9 ]/g, " ")
+        .trim();
+      const sign = book.find((s) =>
+        [arts.get(s.id).name, s.name, s.id.replaceAll("-", " ")].some(
+          (name) => words === name.toLowerCase(),
+        ),
+      );
+      if (sign) fire(sign.id);
+      else if (/^(cast|blast|fire)$/.test(words)) fire();
+    }
+  };
+  voice.onerror = (e) => {
+    if (!["no-speech", "aborted"].includes(e.error)) {
+      voice.onend = null;
+      $("media").textContent = "Voice unavailable · click or sign to cast";
+    }
+  };
+  voice.onend = () => {
+    if (token === mediaToken && avOn) {
+      try {
+        voice.start();
+      } catch {}
+    }
+  };
+  try {
+    voice.start();
+  } catch {
+    rec = null;
+  }
+}
+async function enableMedia() {
+  if (mediaMode === "pending") return;
+  releaseMedia();
+  const token = mediaToken;
+  mediaMode = "pending";
+  $("av").textContent = "Requesting access…";
+  const constraints = {
+    video: { width: 320, height: 240, facingMode: "user" },
+    audio: { echoCancellation: true },
+  };
+  try {
+    let capture;
+    try {
+      capture = await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (e) {
+      if (e.name !== "NotFoundError") throw e;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      capture = await navigator.mediaDevices.getUserMedia({
+        audio: devices.some((d) => d.kind === "audioinput"),
+        video: devices.some((d) => d.kind === "videoinput"),
+      });
+    }
+    if (token !== mediaToken) {
+      capture.getTracks().forEach((tr) => tr.stop());
+      return;
+    }
+    stream = capture;
+    micOk = !!stream.getAudioTracks().length;
+    mediaMode = "on";
+    avOn = true;
+    $("av").textContent = "Disable camera / mic";
+    listen(token);
+    if (stream.getVideoTracks().length) {
+      const video = $("cam");
+      await wings.enable(
+        video,
+        (x, y) => setAim(x, 1 - y),
+        () => {},
+        false,
+        (slots, pressed) => {
+          paintHands($("bones"), video, slots, pressed, false);
+          const id = signs.read(
+            slots[0],
+            performance.now(),
+            video.videoWidth / video.videoHeight,
+          );
+          if (id) fire(id);
+        },
+        () => visible("preview", true),
+        stream,
+      );
+    }
+    if (token === mediaToken && !$("media").textContent)
+      $("media").textContent = rec
+        ? "Say an art name or “cast”"
+        : "Aim + cast with hands or mouse";
+  } catch (e) {
+    if (token !== mediaToken) return;
+    releaseMedia();
+    mediaMode = "declined";
+    $("media").textContent =
+      "Camera / voice unavailable · mouse and keys ready";
+  }
+}
+$("av").onclick = () => {
+  if (avOn || mediaMode === "pending") {
+    releaseMedia();
+    mediaMode = "disabled";
+  } else enableMedia();
+};
+window.addEventListener("pagehide", releaseMedia);
+function setAim(u, v) {
+  aim.u = limit(u, 0, 1);
+  aim.v = limit(v, 0, 1);
+  $("cursor").style.left = aim.u * 100 + "vw";
+  $("cursor").style.top = aim.v * 100 + "vh";
+}
+setAim(0.5, 0.52);
+world.oncontextmenu = (e) => e.preventDefault();
+world.onpointerdown = (e) => {
+  if (screen !== "play") return;
+  setAim(e.clientX / innerWidth, e.clientY / innerHeight);
+  world.setPointerCapture(e.pointerId);
+  pointer = { x: e.clientX, y: e.clientY, drag: false, id: e.pointerId };
+  if (e.button === 0) {
+    fire();
+    held = true;
+  }
+};
+world.onpointermove = (e) => {
+  if (pointer) {
+    const dx = e.clientX - pointer.x;
+    if (Math.abs(dx) > 2 || pointer.drag) {
+      camera.yaw -= dx * 0.009;
+      pointer.drag = true;
+      held = false;
+    }
+    pointer.x = e.clientX;
+  }
+  setAim(e.clientX / innerWidth, e.clientY / innerHeight);
+};
+world.onpointerup = world.onpointercancel = () => {
+  pointer = null;
+  held = false;
+};
+world.onwheel = (e) => {
+  camera.zoom = limit(camera.zoom + e.deltaY * 0.035, 12, 67);
+  e.preventDefault();
+};
+$("fire").onclick = () => fire();
+window.addEventListener("keydown", (e) => {
+  if (screen !== "play" || $("book").open || e.target.tagName === "INPUT")
+    return;
+  if (
+    ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(
+      e.code,
+    )
+  )
+    e.preventDefault();
+  keys.add(e.code);
+  if (e.code === "Space") fire();
+  if (e.repeat) return;
+  if (e.code === "KeyQ") fire("punch-up");
+  if (e.code === "KeyR") fire("punch-down");
+  if (e.code === "KeyG") $("book").showModal();
+});
+window.addEventListener("keyup", (e) => keys.delete(e.code));
+window.addEventListener("blur", () => {
+  keys.clear();
+  held = false;
+  pointer = null;
+});
+for (const btn of document.querySelectorAll("[data-walk]")) {
+  btn.onpointerdown = (e) => {
+    btn.setPointerCapture(e.pointerId);
+    keys.add(btn.dataset.walk);
+  };
+  btn.onpointerup = btn.onpointercancel = () => keys.delete(btn.dataset.walk);
+}
+function move(dt) {
+  const down = (a, b) => Number(keys.has(a) || keys.has(b)),
+    x = down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft"),
+    z = down("KeyS", "ArrowDown") - down("KeyW", "ArrowUp");
+  const speed =
+      ((keys.has("ShiftLeft") || keys.has("ShiftRight") ? 36 : 18) * dt) /
+      Math.max(1, Math.hypot(x, z)),
+    c = Math.cos(camera.yaw),
+    s = Math.sin(camera.yaw);
+  player.x += (x * c + z * s) * speed;
+  player.z += (z * c - x * s) * speed;
+  const blend = 1 - Math.exp(-dt * 12);
+  camera.x += (player.x - camera.x) * blend;
+  camera.z += (player.z - camera.z) * blend;
+  if (role && t - lastSync > 0.1) {
+    pair.send?.({ k: "pos", x: player.x, z: player.z });
+    lastSync = t;
+  }
+  if (lesson === 1 && Math.hypot(player.x, player.z) > 12) lesson = 2;
+  if (held && t - lastCast > 0.36) fire();
+}
+function siege(dt) {
+  elapsed += dt;
+  spawn -= dt;
+  const tier = 1 + Math.floor(elapsed / 22);
+  if (spawn <= 0 && foes.length < 60) {
+    spawn = Math.max(0.28, 1.65 - tier * 0.12);
+    const a = Math.random() * tau,
+      r = 28 + Math.random() * 12;
+    foes.push({
+      x: Math.sin(a) * r,
+      z: Math.cos(a) * r,
+      id: nextEnemy++,
+      hp: 2 + Math.floor(tier / 2),
+    });
+  }
+  for (const e of foes) {
+    const d = Math.hypot(e.x, e.z),
+      speed = (slow > t ? 0.42 : 1) * (2.5 + tier * 0.38) * dt;
+    if (d > 1.5) {
+      e.x -= (e.x * speed) / d;
+      e.z -= (e.z * speed) / d;
+    } else {
+      if (shield < t) hp -= 6;
+      shards(0, 2, 0, 18, 0xff737b, 6);
+      music.blast(160, false, true);
+      e.hp = 0;
+    }
+  }
+  foes = foes.filter((e) => e.hp > 0);
+  if (hp <= 0) {
+    screen = "over";
+    held = false;
+    visible("hud", false);
+    visible("over", true);
+    $("result").textContent =
+      "Held for " +
+      Math.floor(elapsed) +
+      "s · " +
+      kills +
+      " shades banished · " +
+      ruins +
+      " ruins";
+    keys.clear();
+  }
+}
+function avatar(put, x, z, col, scale = 1) {
+  const h = 1.7 + Math.sin(t * 3 + x) * 0.18;
+  put(
+    1,
+    x,
+    h,
+    z,
+    2.1 * scale,
+    3 * scale,
+    2.1 * scale,
+    0x261629,
+    0,
+    0,
+    t * 0.45,
+  );
+  put(2, x, h + 1.55, z, 1.5, 1.75, 1.5, col, 0.8);
+  for (const side of [-1, 1])
+    put(
+      1,
+      x + side * 0.74,
+      h + 2.1,
+      z,
+      0.64,
+      2,
+      0.64,
+      0x27172e,
+      0,
+      0,
+      0,
+      -side * 0.48,
+    );
+  put(4, x, 0.21, z, 3.5, 3.5, 1, col, 0.8, Math.PI / 2);
+}
+function line(put, x, y, z, X, Y, Z, width, col) {
+  const dx = X - x,
+    dy = Y - y,
+    dz = Z - z,
+    len = Math.hypot(dx, dy, dz);
+  if (!len) return;
+  put(
+    0,
+    (x + X) / 2,
+    (y + Y) / 2,
+    (z + Z) / 2,
+    width,
+    len,
+    width,
+    col,
+    1,
+    Math.atan2(dz, dy),
+    0,
+    -Math.asin(dx / len),
+  );
+}
+function magic(put, b) {
+  const { shape, x, y, z, r, col } = b,
+    p = b.age / b.life,
+    fade = 1 - p,
+    reach = r * (0.17 + 0.83 * Math.sqrt(p)),
+    s = Math.sin,
+    a = Math.cos;
+  const ring = (rad, height, tilt = Math.PI / 2, angle = 0) =>
+    put(
+      4,
+      x,
+      height,
+      z,
+      rad * 2,
+      rad * 2,
+      Math.max(0.12, fade),
+      col,
+      0.98,
+      tilt,
+      angle,
+    );
+  const spike = (angle, dist, height, width, tilt = 0) =>
+    put(
+      1,
+      x + a(angle) * dist,
+      height / 2,
+      z + s(angle) * dist,
+      width,
+      height,
+      width,
+      col,
+      0.95,
+      tilt,
+      angle,
+    );
+  ring(reach, 0.22);
+  switch (shape) {
+    case "beam":
+    case "thread":
+    case "arc": {
+      let xx = b.ox,
+        yy = 3,
+        zz = b.oz;
+      const n = shape === "beam" ? 1 : shape === "thread" ? 12 : 7;
+      for (let i = 1; i <= n; i++) {
+        const k = i / n,
+          j = i === n ? 0 : s(i * 17 + p * 11) * (shape === "arc" ? 2.8 : 0.7),
+          X = b.ox + (x - b.ox) * k + j,
+          Z = b.oz + (z - b.oz) * k - j,
+          Y = 3 + (y - 3) * k + Math.abs(j);
+        line(
+          put,
+          xx,
+          yy,
+          zz,
+          X,
+          Y,
+          Z,
+          (shape === "beam" ? 0.8 : 0.36) * fade + 0.06,
+          col,
+        );
+        xx = X;
+        yy = Y;
+        zz = Z;
+      }
+      break;
+    }
+    case "slam":
+    case "mine":
+    case "rubble":
+    case "push":
+      for (let i = 0; i < (shape === "mine" ? 16 : 8); i++) {
+        const an = (i * tau) / (shape === "mine" ? 16 : 8);
+        spike(
+          an,
+          reach,
+          fade * (shape === "slam" ? 11 : 5) + 0.1,
+          2 * fade + 0.1,
+          0.52,
+        );
+        if (shape === "slam")
+          line(
+            put,
+            x,
+            0.18,
+            z,
+            x + a(an) * reach,
+            0.24,
+            z + s(an) * reach,
+            0.28,
+            col,
+          );
+      }
+      if (shape === "mine")
+        put(2, x, 2 + fade * 4, z, fade * 8, fade * 8, fade * 8, col, 1);
+      if (shape === "push") ring(reach * 0.8, 1 + 4 * p);
+      break;
+    case "lift":
+    case "reeds":
+    case "rain":
+    case "stars": {
+      const n = { lift: 5, reeds: 12, rain: 16, stars: 3 }[shape];
+      for (let i = 0; i < n; i++) {
+        const an = i * 2.4,
+          dist = ((i + 1) / n) * r * 0.68,
+          h =
+            shape === "rain"
+              ? 22 * fade
+              : shape === "stars"
+                ? 12 + 6 * s(p * 6 + i)
+                : 1 + 13 * p;
+        put(
+          shape === "stars" ? 2 : 1,
+          x + a(an) * dist,
+          h,
+          z + s(an) * dist,
+          shape === "stars" ? 3 : 1.6,
+          shape === "lift" ? 11 : 5,
+          2,
+          col,
+          1,
+          shape === "rain" ? Math.PI : 0,
+          t + i,
+        );
+      }
+      if (shape === "lift") ring(reach * 0.48, 1 + 16 * p);
+      break;
+    }
+    case "cross":
+    case "corner":
+    case "brand":
+    case "prism":
+    case "cage": {
+      const n = { cross: 4, corner: 2, brand: 3, prism: 3, cage: 8 }[shape];
+      for (let i = 0; i < n; i++) {
+        const an = shape === "corner" ? (i * Math.PI) / 2 : (i * tau) / n,
+          X = x + a(an) * reach,
+          Z = z + s(an) * reach;
+        line(
+          put,
+          X,
+          0.25,
+          Z,
+          shape === "cross" ? x - a(an) * reach : shape === "cage" ? X : x,
+          shape === "cross" ? 0.4 : fade * 12 + 0.4,
+          shape === "cross" ? z - s(an) * reach : shape === "cage" ? Z : z,
+          0.34 + fade * 0.42,
+          col,
+        );
+      }
+      if (shape === "cage") ring(reach, fade * 12 + 0.4);
+      break;
+    }
+    case "well":
+    case "vortex":
+    case "hour":
+    case "halo":
+    case "heart":
+    case "tide":
+      for (let i = 0; i < 4; i++) {
+        const q = (p + i / 4) % 1;
+        ring(
+          (shape === "hour"
+            ? Math.abs(q - 0.5) * 2 + 0.12
+            : shape === "vortex"
+              ? 1 - q
+              : q + 0.18) *
+            r *
+            0.72,
+          shape === "tide" ? 1 + s(q * Math.PI) * 5 : q * 10,
+          shape === "heart" ? q * 3 : shape === "halo" ? 1.05 : Math.PI / 2,
+          q * 2,
+        );
+      }
+      if (shape === "heart")
+        put(2, x, 4, z, 6 * fade, 7 * fade, 6 * fade, col, 1, 0, t);
+      break;
+    default: {
+      const sweep =
+        { hook: 2.5, ram: 0.3, moon: 3.6, fan: 1.6, feather: 0.8 }[shape] || 2;
+      for (let i = 0; i < 10; i++) {
+        const an =
+            camera.yaw +
+            Math.PI +
+            (i / 9 - 0.5) * sweep +
+            p * (shape === "hook" ? 2 : 0.2),
+          dist = reach * (shape === "ram" ? 1.4 : 1);
+        line(
+          put,
+          x + a(an) * dist * 0.55,
+          shape === "feather" ? 8 * fade : 1 + i * 0.16,
+          z + s(an) * dist * 0.55,
+          x + a(an) * dist,
+          shape === "moon" ? 4 + 3 * s((i / 9) * Math.PI) : 2 + i * 0.3,
+          z + s(an) * dist,
+          0.45 * fade + 0.13,
+          col,
+        );
+      }
+      break;
+    }
+  }
+  if (b.fusion) {
+    const high = 8 + 12 * p;
+    put(2, x, high, z, 8 * fade + 1, 8 * fade + 1, 8 * fade + 1, 0x170b24);
+    for (let i = 0; i < 3; i++)
+      put(
+        4,
+        x,
+        high,
+        z,
+        14 + i * 2,
+        14 + i * 2,
+        2,
+        i === 1 ? 0xffa347 : 0xb5ffed,
+        1,
+        i * 0.85,
+        t * 2,
+      );
+    for (let i = 0; i < 12; i++) {
+      const an = (i * tau) / 12;
+      line(
+        put,
+        x,
+        high,
+        z,
+        x + Math.cos(an) * reach,
+        0.35,
+        z + Math.sin(an) * reach,
+        0.45 * fade + 0.1,
+        0xffd28d,
+      );
+    }
+  }
+  if (b.combo) {
+    ring(reach * 1.2, 3 + p * 5, 1.06, p * 3);
+    ring(reach * 0.8, 4 + p * 9, 0.73, -p * 2);
+    for (let i = 0; i < 8; i++)
+      spike((i * tau) / 8, reach * 0.7, fade * 19 + 0.25, 2.3);
+  }
+}
+function draw(put) {
+  city.draw(put, cutaway);
+  avatar(put, player.x, player.z, 0x98fff0);
+  if (role) avatar(put, mate.x, mate.z, 0xffb459);
+  if (mode === "siege") {
+    const col = shield > t ? 0x88ffee : 0xff5881;
+    put(2, 0, 4 + Math.sin(t * 2) * 0.45, 0, 4, 6, 4, col, 0.95, 0, t);
+    put(4, 0, 3, 0, 8, 8, 2, col, 0.85, 1.04, t);
+    for (const e of foes) {
+      const y = 2 + Math.sin(t * 4 + e.id) * 0.4;
+      put(2, e.x, y, e.z, 2.6, 3.4, 2.6, 0x651c47, 0.35, 0, t);
+      for (const side of [-1, 1]) {
+        put(
+          1,
+          e.x + side * 1.3,
+          y,
+          e.z,
+          1.3,
+          2.8,
+          1.4,
+          0xf04c90,
+          0.7,
+          0,
+          0,
+          side * (1 + 0.4 * Math.sin(t * 7)),
+        );
+        put(
+          2,
+          e.x + side * 0.45,
+          y + 0.48,
+          e.z + 0.68,
+          0.4,
+          0.38,
+          0.4,
+          0xffedbc,
+          1,
+        );
+      }
+    }
+  }
+  for (const b of blasts) magic(put, b);
+  for (const d of debris) {
+    const size = d.s * Math.min(1, d.life * 4);
+    put(
+      2,
+      d.x,
+      d.y,
+      d.z,
+      size,
+      size * 2,
+      size,
+      d.col,
+      0.65,
+      t * d.spin,
+      t + d.spin,
+    );
+  }
+  for (let i = 0; i < 55; i++) {
+    const a = i * 2.399,
+      r = 9 + (i % 16) * 2.2;
+    put(
+      2,
+      camera.x + Math.cos(a) * r,
+      1 + ((i * 0.77 + t * 0.75) % 13),
+      camera.z + Math.sin(a) * r,
+      0.1,
+      0.24,
+      0.1,
+      i % 3 ? 0xffb075 : 0x93eff2,
+      0.95,
+    );
+  }
+}
+function frame(now) {
+  const dt = Math.min(0.12, (now - previous) / 1000);
+  previous = now;
+  t += dt;
+  camera.shake *= Math.exp(-dt * 7);
+  heat = Math.max(0, heat - dt * 0.13);
+  if (screen === "play") {
+    move(dt);
+    if (mode === "siege") siege(dt);
+    music.tick(Math.max(heat, Math.min(0.92, foes.length / 13)));
+  } else if (screen === "home" && !reduced) camera.yaw += dt * 0.06;
+  city.around(camera.x, camera.z);
+  for (const b of blasts) b.age += dt;
+  blasts = blasts.filter((b) => b.age < b.life);
+  for (const d of debris) {
+    d.life -= dt;
+    d.x += d.vx * dt;
+    d.z += d.vz * dt;
+    d.vy -= 19 * dt;
+    d.y += d.vy * dt;
+    if (d.y < 0.2) {
+      d.y = 0.2;
+      d.vy = Math.abs(d.vy) * 0.28;
+    }
+  }
+  debris = debris.filter((d) => d.life > 0);
+  gpu.render(camera, t, draw);
+  if (screen === "play" && t - lastHud > 0.14) {
+    lastHud = t;
+    $("score").textContent =
+      ruins +
+      " ruins · " +
+      district(city.cx, city.cz).name +
+      " (" +
+      city.cx +
+      ", " +
+      city.cz +
+      ")";
+    $("hp").textContent =
+      mode === "siege"
+        ? "Heart " +
+          Math.max(0, hp) +
+          "% · " +
+          kills +
+          " banished · " +
+          Math.floor(elapsed) +
+          "s"
+        : role
+          ? "Partner " +
+            Math.round(Math.hypot(player.x - mate.x, player.z - mate.z)) +
+            " m"
+          : "Q rising fist · R ground slam · G grimoire";
+    $("guide").textContent =
+      lesson === 0
+        ? "Aim at a roof. Punch down or click to break it."
+        : lesson === 1
+          ? "Now move past the rubble · WASD or arrows"
+          : role
+            ? "Aim together. Cast within two seconds to summon an eclipse."
+            : "Try Q then R for an aerial combo · Shift to sprint";
+    if (t > lastTip) $("impact").textContent = "";
+  }
+  requestAnimationFrame(frame);
+}
+const entrances = [...document.querySelectorAll("[data-mode],#coop")];
+entrances.forEach((b) => (b.disabled = true));
+try {
+  gpu = await renderer(world, () => {
+    ready = false;
+    $("load").textContent = "Graphics connection lost. Reload to return.";
+  });
+  camera.zoom = 45;
+  ready = true;
+  entrances.forEach((b) => (b.disabled = false));
+  $("load").textContent = "Choose a mode · keyboard, hand signs or voice";
+  requestAnimationFrame(frame);
+  const code = new URLSearchParams(location.search).get("room");
+  if (code) {
+    lobby();
+    $("code").value = code.toUpperCase();
+  } else enableMedia();
+} catch (err) {
+  $("load").textContent = err.message;
+  console.error(err);
+}

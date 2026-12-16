@@ -299,10 +299,11 @@ export class Wings {
     shared = false,
     preview = () => {},
     cameraReady = () => {},
+    existingStream = null,
   ) {
     this.stop();
     const token = this.token;
-    const stream = await navigator.mediaDevices.getUserMedia({
+    const stream = existingStream || await navigator.mediaDevices.getUserMedia({
       video: { width: 320, height: 240, facingMode: "user" },
       audio: false,
     });

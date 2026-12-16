@@ -1,7 +1,7 @@
 // The same two-player channel carries room and manual WebRTC connections.
 export class Pair {
-  constructor(onOpen, onData, onClose, note) {
-    Object.assign(this, { onOpen, onData, onClose, note });
+  constructor(onOpen, onData, onClose, note, namespace = "sf-coast-v2-") {
+    Object.assign(this, { onOpen, onData, onClose, note, namespace });
     this.epoch = 0;
   }
   close() {
@@ -24,7 +24,7 @@ export class Pair {
         crypto.getRandomValues(new Uint8Array(6)),
         (n) => alphabet[n % alphabet.length],
       ).join("");
-    const prefix = "sf-coast-v2-";
+    const prefix = this.namespace;
     let started = false;
     const fail = (msg) => {
       if (token !== this.epoch) return;
