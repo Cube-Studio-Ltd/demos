@@ -281,3 +281,76 @@ video,
     margin: 5px 0 12px;
   }
 }
+.feed {
+  position: relative;
+  line-height: 0;
+}
+#signStatus {
+  position: relative;
+  line-height: 1.4;
+  padding: 4px 8px;
+  background: #1b1728;
+  color: #fff0cf;
+  font-size: 12px;
+}
+#school {
+  margin: 12px 8px 4px 0;
+}
+#dojo {
+  max-height: 86dvh;
+  width: min(740px, 94vw);
+  color: #fff0d7;
+  background: #20192e;
+  border: 1px solid #8b758f;
+  border-radius: 18px;
+  padding: clamp(15px, 3vw, 32px);
+  overflow: auto;
+}
+#dojo::backdrop {
+  background: #0e0b19bb;
+}
+#dojo h2 {
+  font-size: clamp(32px, 6vw, 52px);
+  margin: 5px 0;
+}
+.dojohead,
+.practice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.practice {
+  background: #332640;
+  border-radius: 12px;
+  padding: 14px;
+  min-height: 140px;
+}
+#dojoFeed #preview {
+  position: static;
+  margin: 0;
+  width: clamp(110px, 23vw, 210px);
+}
+#lessonResult {
+  color: #ffd695;
+  margin-bottom: 6px;
+}
+#progress {
+  font: 600 14px monospace;
+  margin: 16px 0 8px;
+}
+#signList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#signList button {
+  padding: 6px 12px;
+}
+#signList [aria-pressed="true"] {
+  background: #f9d094;
+  color: #32233d;
+}
+#signList .learned::after {
+  content: " ✓";
+}

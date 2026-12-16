@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#171329" />
     <title>Rift Arcade · Shadow Foundry</title>
-    <link rel="stylesheet" href="rift.css" />
-    <script type="module" src="rift.js"></script>
+    <link rel="stylesheet" href="rift.css?v=signs" />
+    <script type="module" src="rift.js?v=signs"></script>
   </head>
   <body>
     <canvas id="world" aria-hidden="true"></canvas
@@ -23,6 +23,7 @@
       <h1>Rift <i>Arcade</i></h1>
       <p>Pick a trial. Tear the night open.</p>
       <div id="trials"></div>
+      <button id="school">Hand-sign dojo</button>
       <span id="load" role="status">Opening the rift…</span>
     </main>
     <section id="hud" hidden>
@@ -43,6 +44,7 @@
         <div class="settings">
           <button id="voice">Speak spells</button
           ><button id="hand">Use hand</button>
+          <button id="guideSigns">Hand signs</button>
         </div>
       </div>
       <div id="msg" role="status"></div>
@@ -56,7 +58,34 @@
       </div>
     </div>
     <figure id="preview" hidden>
-      <video muted playsinline id="cam"></video><canvas id="bones"></canvas>
+      <div class="feed">
+        <video muted playsinline id="cam"></video><canvas id="bones"></canvas>
+      </div>
+      <figcaption id="signStatus">Show your hand</figcaption>
     </figure>
+    <dialog id="dojo">
+      <section>
+        <div class="dojohead">
+          <small>RIFT ARCADE / PRACTICE</small
+          ><button id="closeDojo">Back</button>
+        </div>
+        <h2>Hand-sign dojo</h2>
+        <p>
+          Choose a sign and try it in the camera. Left and right follow your
+          mirrored preview.
+        </p>
+        <div class="practice">
+          <div>
+            <strong id="lessonName"></strong>
+            <p id="lessonHint"></p>
+            <div id="lessonResult" role="status"></div>
+            <button id="dojoCam">Start camera</button>
+          </div>
+          <div id="dojoFeed"></div>
+        </div>
+        <p id="progress"></p>
+        <div id="signList"></div>
+      </section>
+    </dialog>
   </body>
 </html>

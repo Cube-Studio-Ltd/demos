@@ -4,6 +4,8 @@ Petualangan browser gratis untuk satu atau dua pemain. Burung kertas memungut se
 
 ## Memainkan satu putaran
 
+**Hand-sign dojo** di Rift Arcade mengenali 26 gestur dari kamera. Pilih gestur untuk melihat cara membuatnya serta mantra yang dipicu. Latihan memakai pengenal yang sama dengan arena; keberhasilan ditandai per sesi. Delapan gerakan cepat memakai arah di video cermin: kepalan untuk punch dan telapak terbuka untuk swipe. Di Moonblade Dojo sapuan bisa mengenai beberapa target di lintasannya. Pose diam hanya aktif satu kali selama ditahan. Jalankan `node --test shadow-foundry/tests/signs.test.mjs` dari root repo untuk menguji contoh 21 titik tangan bagi semua gestur.
+
 **Rift Arcade** (`rift.html`) berisi empat trial solo gratis. Di **Moonblade Dojo**, tebas spirit dengan sapuan kursor. Di **Mirror Sovereign**, pantulkan proyektil untuk membuka topeng. **Echo Shrine** meminta pemain mengulang melodi mantra, sedangkan **Starfall Weaver** meminta mereka menyambungkan bintang sesuai urutan. Space menebas, W memanggil Ward, dan E mengeluarkan Nova. Panah memilih target. **Speak spells** memakai pengenalan suara bahasa Inggris dari browser jika tersedia. Semua trial juga mendukung tombol layar. Room co-op tetap tersedia di **Play together** pada halaman utama.
 
 **Flight school** mengajarkan terbang, mengirim pulse, menahan cubitan dan melepas phoenix dengan burung pemandu. Latihan muncul saat pertama kali memilih solo, bisa dilewati, dan bisa diulang dari judul atau dari lobi lewat **Practice the duet**. Setelah **Use hand** aktif, pojok layar menampilkan kamera lokal, 21 titik tiap tangan, dan status cubitan.

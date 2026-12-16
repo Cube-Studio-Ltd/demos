@@ -1,4 +1,5 @@
 import { openStage, Chimes, Wings, paintHands } from "./stage.js?v=rift";
+import { book, byId, HandSigns } from "./signs.mjs";
 const $ = (id) => document.getElementById(id),
   canvas = $("arena"),
   ctx = canvas.getContext("2d");
@@ -648,19 +649,105 @@ $("voice").onclick = () => {
 };
 function stopCam() {
   handEpoch++;
+  signs.reset();
+  lastSignTime = -Infinity;
   wings.stop();
   $("cam").srcObject = null;
   $("preview").hidden = true;
   $("hand").disabled = false;
   $("hand").textContent = "Use hand";
+  $("dojoCam").disabled = false;
+  $("dojoCam").textContent = "Start camera";
 }
-$("hand").onclick = async () => {
+const signs = new HandSigns(),
+  practiced = new Set();
+let selectedSign = book[0],
+  lastSignTime = -Infinity,
+  resumeAfterDojo = false;
+function actionName(sign) {
+  return sign.spell === "aim"
+    ? "Slash / aimed Echo note"
+    : sign.spell[0].toUpperCase() + sign.spell.slice(1);
+}
+function chooseSign(sign) {
+  selectedSign = sign;
+  $("lessonName").textContent = sign.name + " · " + actionName(sign);
+  $("lessonHint").textContent = sign.hint;
+  $("lessonResult").textContent = "Try this sign.";
+  for (const b of $("signList").children)
+    b.setAttribute("aria-pressed", String(b.dataset.sign === sign.id));
+}
+for (const sign of book) {
+  const b = document.createElement("button");
+  b.dataset.sign = sign.id;
+  b.textContent = sign.name;
+  b.onclick = () => chooseSign(sign);
+  $("signList").append(b);
+}
+function openDojo() {
+  resumeAfterDojo = scene === "fight";
+  if (resumeAfterDojo) pause();
+  $("dojoFeed").append($("preview"));
+  chooseSign(selectedSign);
+  $("progress").textContent =
+    practiced.size + " / " + book.length + " practiced";
+  $("dojo").showModal();
+}
+$("school").onclick = $("guideSigns").onclick = openDojo;
+$("closeDojo").onclick = () => $("dojo").close();
+$("dojo").addEventListener("close", () => {
+  stopCam();
+  document.body.append($("preview"));
+  if (resumeAfterDojo && scene === "paused") $("primary").click();
+  resumeAfterDojo = false;
+});
+function readSigns(slots, pressed) {
+  const cam = $("cam");
+  paintHands($("bones"), cam, slots, pressed, false);
+  const now = performance.now(),
+    id = signs.read(slots[0], now, cam.videoWidth / cam.videoHeight || 1);
+  if (id) {
+    const sign = byId.get(id);
+    lastSignTime = now;
+    $("signStatus").textContent = sign.name + " · " + actionName(sign);
+    if ($("dojo").open) {
+      if (id === selectedSign.id) {
+        practiced.add(id);
+        $("signList")
+          .querySelector('[data-sign="' + id + '"]')
+          .classList.add("learned");
+        $("lessonResult").textContent = "Matched! " + sign.name;
+        $("progress").textContent =
+          practiced.size + " / " + book.length + " practiced";
+      } else
+        $("lessonResult").textContent =
+          "Detected " + sign.name + ". Try " + selectedSign.name + ".";
+    } else if (scene === "fight") {
+      const spell =
+        sign.spell === "aim"
+          ? trial.id === "echo"
+            ? syllables[clamp(Math.round((aim.x - 0.28) / 0.22), 0, 2)]
+            : "slash"
+          : sign.spell;
+      if (id.startsWith("swipe-") && trial.id === "ninja") {
+        const stroke = signs.travel;
+        sweep(aim.x - stroke.dx, aim.y - stroke.dy);
+      } else cast(spell);
+    }
+  } else if (!slots[0] || now - lastSignTime > 1500) {
+    $("signStatus").textContent = slots[0]
+      ? "Tracking · hold a pose or move"
+      : "Show your hand";
+  }
+}
+$("dojoCam").onclick = $("hand").onclick = async () => {
   if (wings.stream) {
     stopCam();
     return;
   }
   const token = ++handEpoch;
   $("hand").disabled = true;
+  $("dojoCam").disabled = true;
   try {
     await wings.enable(
       $("cam"),
@@ -668,31 +755,28 @@ $("hand").onclick = async () => {
         aim.x = x;
         aim.y = y;
       },
-      (_, action) => {
-        if (action === "hold")
-          cast(
-            trial?.id === "echo"
-              ? syllables[clamp(Math.round((aim.x - 0.28) / 0.22), 0, 2)]
-              : "slash",
-          );
-      },
+      () => {},
       false,
-      (slots, p) => paintHands($("bones"), $("cam"), slots, p, false),
+      readSigns,
       () => {
         $("preview").hidden = false;
       },
     );
     if (token === handEpoch) {
       $("hand").textContent = "Hand on · stop";
-      notice("Aim with your palm. Pinch to slash.");
+      $("dojoCam").textContent = "Stop camera";
+      notice("Pinch to slash, show peace to ward, or punch down for Nova.");
     }
   } catch {
     if (token === handEpoch) {
       stopCam();
       notice("Camera unavailable. Use the pointer to aim.");
+      if ($("dojo").open)
+        $("lessonResult").textContent =
+          "Camera unavailable. Allow camera access in your browser and try again.";
     }
   } finally {
-    if (token === handEpoch) $("hand").disabled = false;
+    if (token === handEpoch) $("dojoCam").disabled = $("hand").disabled = false;
   }
 };
 
