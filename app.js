@@ -11,6 +11,7 @@ menu.onchange=()=>{lang=menu.value;document.documentElement.lang=lang;try{localS
 window.addEventListener('hashchange',()=>location.reload());
 function script(path,done){const s=document.createElement('script');s.src=path;s.onload=done;document.body.append(s)}
 const cards={
+ shadow:['Shadow Foundry','Shadow Foundry','Guide a paper bird home in a free WebGPU adventure. Fly solo or in real-time co-op.','Pandu burung kertas pulang dalam petualangan WebGPU gratis. Main sendiri atau bersama secara real-time.'],
  kaskita:['KasKita finance simulator','KasKita · Simulasi keuangan','Run a shop or spend a year at a rural bank in this Indonesian-language visual novel.','Bantu pemilik usaha menutup buku atau jalani 12 bulan sebagai staf pajak BPR.'],
  marks:['Assessment desk','Meja penilaian','Edit quiz questions, record a late answer and export class marks.','Sunting soal, catat jawaban susulan, lalu unduh rekap kelas.'],
  pavilion:['Pavilion studio','Studio pavilion','Rehearse a product launch and a buyer meeting in the same booth.','Siapkan peluncuran produk dan pertemuan pembeli di satu booth.'],
@@ -20,14 +21,14 @@ const cards={
  bandul:['Pendulum','Bandul','Which length completes ten swings first?','Panjang tali mana yang lebih dulu menghasilkan sepuluh ayunan?'],
  glb:['Uniform motion','Gerak lurus beraturan','Measure how far a cart coasts in four seconds.','Ukur jarak luncur troli dalam empat detik.'],
  glbb:['Uniform acceleration','Gerak lurus berubah beraturan','Apply a steady force and measure the change in speed.','Berikan gaya tetap dan ukur perubahan kecepatan.']};
-function art(key){if(key==='kaskita')return '<img class="thumb photo" src="kaskita/art/warteg.png" alt="">';if(key==='estate'||key==='pavilion')return '<img class="thumb photo" src="'+key+'-preview.jpg" alt="">';const shapes={
+function art(key){if(key==='shadow')return '<img class="thumb photo" src="shadow-foundry/coast.jpg" alt="">';if(key==='kaskita')return '<img class="thumb photo" src="kaskita/art/warteg.png" alt="">';if(key==='estate'||key==='pavilion')return '<img class="thumb photo" src="'+key+'-preview.jpg" alt="">';const shapes={
  pavilion:'<path fill="#cfaa81" d="M42 101V46l112-23 89 20v56l-98 26z"/><path fill="#394755" d="M42 46l100 22v55L42 101z"/><path fill="#ff7400" d="M160 66l62-14v23l-62 15z"/><path fill="#f7eadb" d="M75 97l44-10 39 8-46 12z"/>',
  estate:'<path d="M25 98l135-68 108 35-139 65z" fill="#bdad90"/>'+[0,1,2,3,4,5].map((v)=>{let x=65+(v%3)*38+Math.floor(v/3)*31,y=79-v%3*15+Math.floor(v/3)*13;return '<g transform="translate('+x+' '+y+')"><path fill="#6f6557" d="M0 0v-26l23 5V5z"/><path fill="#be9672" d="M23 5v-26l16-8v26z"/><path fill="#f8e4c4" d="M0-26l16-8 23 5-16 8z"/></g>'}).join(''),
  presensi:'<rect x="58" y="23" width="78" height="87" rx="8" fill="#354555"/><circle cx="97" cy="53" r="13" fill="#d9ae88"/><path d="M72 89q25-44 50 0" fill="#ff7400"/><path d="M160 48h58m-58 18h41m-41 18h52" stroke="#596c77" stroke-width="7"/>',
  bandul:'<path d="M50 23h175M85 23l-15 44m110-44 26 76" stroke="#334555" stroke-width="4"/><circle cx="70" cy="68" r="11" fill="#354555"/><circle cx="206" cy="100" r="13" fill="#ff7400"/>',
  glb:'',glbb:''};shapes.marks='<rect x="55" y="20" width="166" height="98" rx="6" fill="white"/><path d="M75 48h125m-125 22h125m-125 22h85" stroke="#293646" stroke-width="6"/>';shapes.physics=shapes.bandul;for(const k of ['glb','glbb']) shapes[k]='<path d="M20 99h235" stroke="#475761" stroke-width="3"/>'+[0,1,2,3].map(i=>'<g opacity="'+(.25+i*.24)+'" transform="translate('+(k==='glb'?32+i*60:30+i*i*22)+' 0)"><rect y="69" width="32" height="17" rx="3" fill="#ff7400"/><circle cx="6" cy="92" r="6"/><circle cx="25" cy="92" r="6"/></g>').join('');
  return '<svg class="thumb" viewBox="0 0 280 140" aria-hidden="true">'+shapes[key]+'</svg>'}
-function card(k){const [a,b,c,d]=cards[k];return '<a class="card" href="'+(k==='kaskita'?'kaskita/index.html?lang='+lang:'#'+k)+'">'+art(k)+'<h2>'+tx(a,b)+'</h2><p>'+tx(c,d)+'</p></a>'}
+function card(k){const [a,b,c,d]=cards[k];if(k==='shadow')return '<a class="card" href="shadow-foundry/">'+art(k)+'<h2>'+tx(a,b)+'</h2><p>'+tx(c,d)+'</p></a>';return '<a class="card" href="'+(k==='kaskita'?'kaskita/index.html?lang='+lang:'#'+k)+'">'+art(k)+'<h2>'+tx(a,b)+'</h2><p>'+tx(c,d)+'</p></a>'}
 function section(name,keys){return '<section><h2>'+name+'</h2><div class="cards">'+keys.map(card).join('')+'</div></section>'}
 if(route==='pavilion')script('three.min.js',()=>script('pavilion.js'));
 else if(route==='bandul')script('bandul.js');
@@ -51,6 +52,7 @@ function projectLink(key){
 
 function renderShowroom(){
   const paths=[
+    {key:'shadow', sector:tx('Arcade','Arkade'), title:tx('Shadow Foundry','Shadow Foundry'), task:tx('Gather the lost light with a friend on the Lantern Coast. Free online co-op.','Kumpulkan cahaya bersama teman di pesisir mercusuar. Co-op online gratis.'), action:tx('Play Shadow Foundry','Main Shadow Foundry')},
     {key:'pavilion', sector:tx('Exhibitions','Pameran'), title:tx('One booth. Which layout earns the floor space?','Satu booth. Layout mana yang layak dibangun?'), task:tx('Stand in the aisle, then switch from a product launch to a meeting for four buyers. See what each layout gives up.','Lihat dari lorong, lalu ubah booth peluncuran produk menjadi ruang temu empat pembeli. Bandingkan apa yang terlihat dan ruang yang tersisa.'), action:tx('Compare booth layouts','Bandingkan layout booth')},
     {key:'estate', sector:tx('Real estate','Properti'), title:tx('Which home fits your buyer?','Hunian mana yang cocok untuk pembeli Anda?'), task:tx('Explore the Riyadh concept development and compare two three-bedroom homes as you would in a sales meeting.','Jelajahi konsep kawasan Riyadh, lalu bandingkan dua hunian tiga kamar seperti saat mendampingi calon pembeli.'), action:tx('Explore the residences','Jelajahi hunian')},
     {key:'physics', sector:tx('Education','Pendidikan'), title:tx('Can your students predict the next swing?','Bisakah siswa menebak bandul mana yang lebih cepat?'), task:tx('Predict which pendulum finishes ten swings first. Run the experiment and see whether the result supports your prediction.','Tebak bandul mana yang lebih dulu menyelesaikan sepuluh ayunan. Jalankan percobaan dan cek prediksi Anda.'), action:tx('Try the pendulum lab','Coba lab bandul')},
@@ -58,10 +60,11 @@ function renderShowroom(){
   ];
   app.classList.add('showroom');
   app.innerHTML='<div class="showroom-head"><h1>'+tx('Find a simulation for your team','Pilih simulasi untuk tim Anda')+'</h1><p>'+tx('What field do you work in?','Anda bergerak di bidang apa?')+'</p></div><div class="sector-picker" role="group" aria-label="'+tx('Field','Bidang')+'"></div><section id="spotlight" aria-live="polite"></section><h2 class="catalog-title">'+tx('All demos','Semua demo')+'</h2>'+section(tx('Events & real estate','Pameran & properti'),['pavilion','estate'])+section(tx('Teaching & school operations','Pengajaran & operasional sekolah'),['marks','physics','presensi'])+section(tx('Business & finance','Bisnis & keuangan'),['kaskita']);
+  app.insertAdjacentHTML('beforeend',section(tx('Games','Permainan'),['shadow']));
   const picker=app.querySelector('.sector-picker');
   function choose(item){
     for(const button of picker.children)button.setAttribute('aria-pressed',String(button.dataset.key===item.key));
-    const target=item.key==='kaskita'?'kaskita/index.html?lang='+lang:item.key==='physics'?'#bandul':'#'+item.key;
+    const target=item.key==='shadow'?'shadow-foundry/':item.key==='kaskita'?'kaskita/index.html?lang='+lang:item.key==='physics'?'#bandul':'#'+item.key;
     el('spotlight').innerHTML='<div class="spot-copy"><h2>'+item.title+'</h2><p>'+item.task+'</p><a class="spot-action" href="'+target+'">'+item.action+' →</a><a class="pilot-link" href="'+projectLink(item.key)+'">'+tx('Discuss a pilot by email','Diskusikan pilot via email')+'</a></div>'+art(item.key);
   }
   for(const item of paths){

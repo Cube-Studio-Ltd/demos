@@ -1,0 +1,626 @@
+import { Pair } from "./link.js";
+import { openStage, Chimes, Wings } from "./stage.js";
+const $ = (id) => document.getElementById(id),
+  canvas = $("sea"),
+  audio = new Chimes(),
+  wings = new Wings();
+const names = ["The Paper Marsh", "The Bellwater Reach", "The Lantern Spire"];
+const lights = [
+  [0.37, 0.56],
+  [0.68, 0.68],
+  [0.46, 0.39],
+  [0.64, 0.53],
+  [0.39, 0.65],
+  [0.56, 0.43],
+  [0.67, 0.65],
+  [0.44, 0.51],
+  [0.78, 0.52],
+];
+const keys = new Set(),
+  aim = [
+    [0.3, 0.46],
+    [0.39, 0.4],
+  ];
+const voiceButton = document.createElement("button");
+voiceButton.textContent = "Record bird call";
+voiceButton.title = "Record a one-second sound on this device for your bird";
+$("camera").after(voiceButton);
+let voiceStream,
+  voiceSession = 0;
+voiceButton.onclick = async () => {
+  const token = ++voiceSession;
+  voiceButton.disabled = true;
+  let mic;
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (token !== voiceSession) return;
+    voiceStream = mic;
+    const recording = new MediaRecorder(mic);
+    const chunks = [];
+    recording.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data);
+    };
+    const done = new Promise((resolve, reject) => {
+      recording.onstop = resolve;
+      recording.onerror = reject;
+    });
+    recording.start();
+    say("Make your bird call now!");
+    setTimeout(() => {
+      if (recording.state === "recording") recording.stop();
+    }, 1200);
+    await done;
+    if (token !== voiceSession) return;
+    const data = await new Blob(chunks, {
+      type: recording.mimeType,
+    }).arrayBuffer();
+    const buffer = await audio.ctx.decodeAudioData(data);
+    if (token !== voiceSession) return;
+    audio.voice = buffer;
+    audio.chirp();
+    voiceButton.textContent = "Redo bird call";
+    say("Your call is ready. Catch a light to hear it.");
+  } catch {
+    if (token === voiceSession)
+      say("Microphone unavailable. The bird keeps its chimes.");
+  } finally {
+    mic?.getTracks().forEach((t) => t.stop());
+    if (token === voiceSession) {
+      voiceStream = null;
+      voiceButton.disabled = false;
+    }
+  }
+};
+let role = "solo",
+  screen = "home",
+  s,
+  render,
+  last = performance.now(),
+  clock = 0,
+  sent = 0,
+  hintUntil = 0,
+  dwell = 0;
+let trail = [],
+  sample = 0,
+  reel = null,
+  recorder = null,
+  clipUrl = "",
+  room = "",
+  camToken = 0,
+  lastRemote = 0;
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+function fresh(players) {
+  return {
+    b: [0.3, 0.46, 0.39, 0.4],
+    players,
+    n: 0,
+    owner: 0,
+    g: [...lights[0]],
+    pulse: [9, 9],
+    fx: [0.5, 0.5, 9],
+    time: 0,
+    seed: Math.random() * 6,
+    duets: 0,
+    perfect: 0,
+    done: false,
+  };
+}
+s = fresh(1);
+function show(id) {
+  screen = id;
+  for (const name of ["home", "hud", "end", "lobby"])
+    $(name).hidden = name !== id;
+  $("status").textContent = "";
+}
+function say(text) {
+  $("toast").textContent = text;
+  hintUntil = clock + 3;
+}
+function ui() {
+  const i = Math.min(2, Math.floor(s.n / 3));
+  $("chapter").textContent = "CHAPTER 0" + (i + 1) + " / 03";
+  $("place").textContent = names[i];
+  $("count").textContent = s.n + " / 9 lights";
+  const who =
+    s.players === 1 ? "" : s.owner === 0 ? "Amber bird · " : "Jade bird · ";
+  $("objective").textContent =
+    who +
+    (i === 0
+      ? "Glide into the gold or jade halo. Stay there or pulse to catch the light."
+      : i === 1
+        ? "Follow the drifting lantern. Pulse as it passes your wings."
+        : "Catch the dancing sparks to relight the beacon.");
+  $("controls").textContent =
+    role === "local"
+      ? "Amber: WASD + F · Jade: arrows + Enter"
+      : role === "guest"
+        ? "Jade bird · Mouse / touch or arrows · Space to pulse"
+        : "Mouse / touch or arrows to fly · Space or click to pulse";
+}
+function stopCam() {
+  camToken++;
+  wings.stop();
+  $("cam").srcObject = null;
+  $("camera").textContent = "Use hand";
+  $("camera").disabled = false;
+}
+function stopVoice() {
+  voiceSession++;
+  voiceStream?.getTracks().forEach((t) => t.stop());
+  voiceStream = null;
+  voiceButton.disabled = false;
+}
+function start(which) {
+  role = which;
+  keys.clear();
+  s = fresh(which === "solo" ? 1 : 2);
+  dwell = 0;
+  lastRemote = clock;
+  trail = [];
+  sample = 0;
+  reel = null;
+  for (let i = 0; i < 2; i++) {
+    aim[i][0] = s.b[i * 2];
+    aim[i][1] = s.b[i * 2 + 1];
+  }
+  if (clipUrl) {
+    URL.revokeObjectURL(clipUrl);
+    clipUrl = "";
+  }
+  audio.start();
+  show("hud");
+  ui();
+  say(
+    which === "guest"
+      ? "You are the jade bird."
+      : which === "host"
+        ? "Your friend is the jade bird."
+        : "Fly into the glowing halo.",
+  );
+}
+function end() {
+  if (screen === "end") return;
+  stopCam();
+  stopVoice();
+  show("end");
+  audio.finale();
+  $("result").textContent =
+    "Nine lights returned in " +
+    Math.ceil(s.time) +
+    " seconds. " +
+    s.perfect +
+    " perfect pulses." +
+    (s.players === 2
+      ? " You lit " + s.duets + " lanterns in harmony together."
+      : " Your shadow bird brings the lighthouse back to life.");
+  $("filmstatus").textContent = "";
+  $("film").disabled = !(
+    canvas.captureStream &&
+    window.MediaRecorder &&
+    trail.length > 2
+  );
+  if ($("film").disabled)
+    $("filmstatus").textContent =
+      "Flight recording is unavailable in this browser.";
+}
+function home() {
+  if (recorder?.state === "recording") recorder.stop();
+  reel = null;
+  pair.close();
+  stopCam();
+  stopVoice();
+  audio.voice = null;
+  voiceButton.textContent = "Record bird call";
+  role = "solo";
+  s = fresh(1);
+  keys.clear();
+  show("home");
+}
+function target() {
+  const i = Math.min(8, s.n),
+    a = lights[i],
+    t = s.time + s.seed;
+  s.owner = s.players === 2 ? i % 2 : 0;
+  s.g = [
+    a[0] + (i >= 3 ? 0.054 * Math.sin(t * (i >= 6 ? 1.2 : 0.7)) : 0),
+    a[1] + (i >= 3 ? 0.042 * Math.cos(t * 0.94) : 0),
+  ];
+}
+function caught(precise = false) {
+  const duet = s.players === 2 && near(1 - s.owner, 0.16);
+  if (duet) s.duets++;
+  if (precise) s.perfect++;
+  s.fx = [...s.g, 0];
+  s.n++;
+  dwell = 0;
+  audio.collect(s.n);
+  if (duet) audio.tone(987.77, 1.3, 0.2, 0.27);
+  if (s.n === 9) {
+    s.done = true;
+    pair.send?.({ k: "state", s });
+    end();
+    return;
+  }
+  target();
+  ui();
+  say(
+    s.n % 3 === 0
+      ? "A new reach opens. Follow the light."
+      : duet
+        ? "Harmony! Both wings shared the light."
+        : precise
+          ? "Perfect pulse!"
+          : "Lantern lit!",
+  );
+}
+function near(i, limit) {
+  return (
+    Math.hypot((s.b[i * 2] - s.g[0]) * 1.55, s.b[i * 2 + 1] - s.g[1]) < limit
+  );
+}
+function pulse(i) {
+  if (screen !== "hud" || s.pulse[i] < 0.36) return;
+  s.pulse[i] = 0;
+  audio.cast();
+  if (role === "guest") {
+    pair.send?.({ k: "pulse" });
+    return;
+  }
+  if (i === s.owner && near(i, 0.118)) caught(near(i, 0.045));
+}
+function point(x, y) {
+  const i = role === "guest" ? 1 : 0;
+  aim[i] = [clamp(x, 0.045, 0.955), clamp(y, 0.13, 0.88)];
+}
+function steering(dt) {
+  function steer(i, left, right, up, down) {
+    const x = Number(keys.has(right)) - Number(keys.has(left)),
+      y = Number(keys.has(up)) - Number(keys.has(down));
+    if (x || y)
+      aim[i] = [
+        clamp(aim[i][0] + x * dt * 0.45, 0.045, 0.955),
+        clamp(aim[i][1] + y * dt * 0.64, 0.13, 0.88),
+      ];
+  }
+  const mine = role === "guest" ? 1 : 0;
+  steer(mine, "KeyA", "KeyD", "KeyW", "KeyS");
+  steer(
+    role === "local" ? 1 : mine,
+    "ArrowLeft",
+    "ArrowRight",
+    "ArrowUp",
+    "ArrowDown",
+  );
+  for (let i = 0; i < s.players; i++) {
+    if (role === "guest" && i === 0) continue;
+    for (let a = 0; a < 2; a++)
+      s.b[i * 2 + a] += (aim[i][a] - s.b[i * 2 + a]) * (1 - Math.exp(-dt * 7));
+  }
+}
+function valid(state) {
+  return (
+    state &&
+    Array.isArray(state.b) &&
+    state.b.length === 4 &&
+    state.b.every(Number.isFinite) &&
+    [state.g, state.pulse, state.fx].every(
+      (a) => Array.isArray(a) && a.every(Number.isFinite),
+    ) &&
+    state.g.length === 2 &&
+    state.fx.length === 3 &&
+    state.pulse.length === 2 &&
+    Number.isInteger(state.n) &&
+    state.n >= 0 &&
+    state.n <= 9 &&
+    Number.isFinite(state.time) &&
+    state.players === 2 &&
+    (state.owner === 0 || state.owner === 1)
+  );
+}
+const pair = new Pair(
+  (host) => {
+    if (screen === "lobby") start(host ? "host" : "guest");
+  },
+  (m) => {
+    if (!m || screen !== "hud") return;
+    lastRemote = clock;
+    if (role === "host") {
+      if (m.k === "aim" && Number.isFinite(m.x) && Number.isFinite(m.y))
+        aim[1] = [clamp(m.x, 0.045, 0.955), clamp(m.y, 0.13, 0.88)];
+      if (m.k === "pulse") pulse(1);
+    }
+    if (role === "guest" && m.k === "state" && valid(m.s)) {
+      const prev = s.n,
+        oldPulse = s.pulse[0];
+      s = m.s;
+      if (prev !== s.n) {
+        audio.collect(s.n);
+        ui();
+      } else if (s.pulse[0] < oldPulse - 0.25) audio.cast();
+      if (s.done) end();
+    }
+  },
+  () => {
+    if (screen === "hud") {
+      home();
+      $("status").textContent =
+        "Your partner left the flight. Open a new room to fly together again.";
+    } else if (screen === "lobby")
+      $("roomstatus").textContent =
+        "Connection closed. Create or join a new room.";
+  },
+  (msg, id) => {
+    $("roomstatus").textContent = msg;
+    if (id) {
+      room = id;
+      $("copy").hidden = false;
+    }
+  },
+);
+function frame(now) {
+  const dt = Math.min(0.085, (now - last) / 1000);
+  last = now;
+  clock += dt;
+  if (screen === "hud") {
+    steering(dt);
+    s.pulse = s.pulse.map((v) => Math.min(9, v + dt));
+    s.fx[2] += dt;
+    if (role !== "guest") {
+      s.time += dt;
+      target();
+      dwell = near(s.owner, 0.068) ? dwell + dt : 0;
+      if (dwell > 0.55) caught();
+    }
+    if (screen === "hud" && clock - sample > 0.09) {
+      sample = clock;
+      trail.push({ s: structuredClone(s), t: clock });
+      if (trail.length > 105) trail.shift();
+    }
+    if (clock - sent > 0.06 && screen === "hud") {
+      sent = clock;
+      if (role === "host") pair.send?.({ k: "state", s });
+      if (role === "guest")
+        pair.send?.({ k: "aim", x: aim[1][0], y: aim[1][1] });
+    }
+    if (clock > hintUntil) $("toast").textContent = "";
+    if ((role === "host" || role === "guest") && clock - lastRemote > 12) {
+      home();
+      $("status").textContent =
+        "Your partner stopped responding. Reopen the room to reconnect.";
+    }
+  }
+  if (screen === "home" || screen === "lobby") {
+    s.b[0] = 0.59 + 0.055 * Math.sin(clock * 0.39);
+    s.b[1] = 0.55 + 0.036 * Math.sin(clock * 0.58);
+    s.fx[2] = 9;
+  }
+  if (screen === "end" && !reel) {
+    s.b[0] = 0.65 + 0.066 * Math.sin(clock * 0.61);
+    s.b[1] = 0.56 + 0.052 * Math.sin(clock * 0.74);
+    s.b[2] = s.b[0] + 0.09;
+    s.b[3] = s.b[1] + 0.045;
+    s.fx[2] += dt;
+  }
+  if (reel) {
+    const pos = performance.now() / 1000 - reel.start,
+      at = trail[0].t + pos;
+    while (reel.i + 1 < trail.length && trail[reel.i + 1].t <= at) reel.i++;
+    const f = trail[reel.i];
+    if (pos <= reel.duration) {
+      if (f.s.n !== reel.n) {
+        audio.collect(f.s.n);
+        reel.n = f.s.n;
+      }
+      render(f.s, 1, f.t);
+    } else {
+      if (!reel.ending) {
+        audio.finale();
+        reel.ending = true;
+      }
+      render(s, 2, clock);
+    }
+    if (pos >= reel.duration + 1.2 && recorder?.state === "recording")
+      recorder.stop();
+  } else render(s, screen === "hud" ? 1 : screen === "end" ? 2 : 0, clock);
+  requestAnimationFrame(frame);
+}
+canvas.addEventListener("pointermove", (e) => {
+  if (screen === "hud")
+    point(e.clientX / innerWidth, 1 - e.clientY / innerHeight);
+});
+canvas.addEventListener("pointerdown", (e) => {
+  if (screen === "hud") {
+    point(e.clientX / innerWidth, 1 - e.clientY / innerHeight);
+    pulse(role === "guest" ? 1 : 0);
+  }
+});
+window.addEventListener("keydown", (e) => {
+  if (screen !== "hud" || e.target.tagName === "INPUT") return;
+  if (
+    ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(
+      e.code,
+    )
+  )
+    e.preventDefault();
+  keys.add(e.code);
+  if (!e.repeat) {
+    if (["Space", "KeyF"].includes(e.code)) pulse(role === "guest" ? 1 : 0);
+    if (e.code === "Enter" && role === "local") pulse(1);
+  }
+});
+window.addEventListener("keyup", (e) => keys.delete(e.code));
+window.addEventListener("blur", () => keys.clear());
+$("solo").onclick = () => start("solo");
+$("local").onclick = () => start("local");
+function lobby() {
+  show("lobby");
+  audio.start();
+  $("roomstatus").textContent = "";
+  $("copy").hidden = true;
+}
+$("duo").onclick = lobby;
+$("back").onclick = home;
+$("leave").onclick = home;
+$("again").onclick = home;
+$("sound").onclick = () => {
+  audio.start();
+  $("sound").textContent = audio.toggle() ? "Sound on" : "Sound off";
+};
+$("full").onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {}
+};
+$("host").onclick = () => {
+  $("copy").hidden = true;
+  $("roomstatus").textContent = "Opening a free room…";
+  pair.room();
+};
+$("joinform").onsubmit = (e) => {
+  e.preventDefault();
+  const code = $("code").value.trim().toUpperCase();
+  if (!/^[A-Z2-9]{6}$/.test(code)) {
+    $("roomstatus").textContent = "Enter the six-character room code.";
+    return;
+  }
+  $("copy").hidden = true;
+  $("roomstatus").textContent = "Looking for your partner…";
+  pair.room(code);
+};
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+$("copy").onclick = async () => {
+  const url = new URL(location.href);
+  url.searchParams.set("room", room);
+  $("roomstatus").textContent = (await copy(url.href))
+    ? "Invite copied. Keep this page open."
+    : url.href;
+};
+for (const name of ["offer", "answer", "accept"])
+  $(name).onclick = async () => {
+    try {
+      $("roomstatus").textContent = "Preparing direct connection…";
+      const result = await pair.direct(name, $("signal").value);
+      if (result) $("signal").value = result;
+      if (screen === "lobby")
+        $("roomstatus").textContent =
+          name === "offer"
+            ? "Send this invitation code to your friend."
+            : name === "answer"
+              ? "Send this reply back to the host."
+              : "Reply accepted. Connecting…";
+    } catch (e) {
+      $("roomstatus").textContent = e.message;
+    }
+  };
+$("copySignal").onclick = async () => {
+  if (!(await copy($("signal").value))) $("signal").select();
+};
+$("camera").onclick = async () => {
+  if (wings.stream) {
+    stopCam();
+    say("Hand control off.");
+    return;
+  }
+  const token = ++camToken;
+  $("camera").disabled = true;
+  say("Allow camera access. Loading hand tracking…");
+  try {
+    await wings.enable($("cam"), point, () => pulse(role === "guest" ? 1 : 0));
+    if (token === camToken) {
+      $("camera").textContent = "Hand on · stop";
+      say("Move your palm to fly. Pinch thumb and index to pulse.");
+    }
+  } catch {
+    if (token === camToken) {
+      stopCam();
+      say("Camera unavailable. Mouse, touch and keyboard are ready.");
+    }
+  } finally {
+    if (token === camToken) $("camera").disabled = false;
+  }
+};
+$("film").onclick = () => {
+  if (clipUrl) {
+    saveClip();
+    return;
+  }
+  let stream;
+  try {
+    stream = canvas.captureStream(30);
+    const out = audio.out?.stream.getAudioTracks()[0];
+    if (out) stream.addTrack(out.clone());
+    const mime = [
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/mp4",
+    ].find((m) => MediaRecorder.isTypeSupported(m));
+    recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data);
+    };
+    const duration = trail.at(-1).t - trail[0].t;
+    reel = {
+      start: performance.now() / 1000,
+      i: 0,
+      duration,
+      n: trail[0].s.n,
+      ending: false,
+    };
+    $("film").disabled = true;
+    $("again").disabled = true;
+    $("filmstatus").textContent = "Rendering your flight film…";
+    recorder.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      reel = null;
+      clipUrl = URL.createObjectURL(
+        new Blob(chunks, { type: recorder.mimeType }),
+      );
+      $("film").disabled = $("again").disabled = false;
+      $("filmstatus").textContent =
+        "Film ready. Save another copy at any time.";
+      saveClip();
+    };
+    recorder.start(250);
+  } catch {
+    stream?.getTracks().forEach((t) => t.stop());
+    reel = null;
+    $("film").disabled = $("again").disabled = false;
+    $("filmstatus").textContent = "This device could not record the film.";
+  }
+};
+function saveClip() {
+  const a = document.createElement("a");
+  a.href = clipUrl;
+  a.download =
+    "Shadow-Foundry." + (recorder.mimeType.includes("mp4") ? "mp4" : "webm");
+  a.click();
+}
+try {
+  render = await openStage(canvas, () => {
+    home();
+    $("solo").disabled = $("duo").disabled = true;
+    $("status").textContent =
+      "Graphics device disconnected. Reload to play again.";
+  });
+  $("solo").disabled = $("duo").disabled = false;
+  $("status").textContent = "";
+  requestAnimationFrame(frame);
+  const code = new URL(location.href).searchParams.get("room");
+  if (code) {
+    show("lobby");
+    $("code").value = code.slice(0, 6);
+    $("roomstatus").textContent =
+      "Your friend invited you. Select Join room to fly.";
+  }
+} catch (e) {
+  $("status").textContent = e.message;
+}
