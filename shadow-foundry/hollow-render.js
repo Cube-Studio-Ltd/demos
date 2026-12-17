@@ -284,5 +284,9 @@ export async function renderer(canvas, lost) {
     }
     return chosen;
   }
-  return { render, pick, sight };
+  function project(point) {
+    const v = new T.Vector3(point.x, point.y, point.z).project(camera);
+    return { u: (v.x + 1) / 2, v: (1 - v.y) / 2, behind: v.z > 1 || v.z < -1 };
+  }
+  return { render, pick, sight, project };
 }

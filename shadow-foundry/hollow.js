@@ -1,4 +1,15 @@
-import { renderer } from "./hollow-render.js?v=freeflight";
+import {
+  fresh,
+  choose,
+  chapters,
+  dist,
+  mutations,
+  manipulate,
+  step,
+  resolveKills,
+  scoreOf,
+} from "./uprising.mjs";
+import { renderer } from "./hollow-render.js?v=uprising";
 import { City, district, architecture } from "./hollow-world.mjs?v=reactions";
 import { Score } from "./hollow-audio.js?v=reactions";
 import {
@@ -11,7 +22,7 @@ import {
 import { reactions, reactionPlan, drawReaction } from "./reactions.mjs";
 import { Pair } from "./link.js?v=hollow";
 import { Wings, paintHands } from "./stage.js?v=hollow";
-import { book, HandSigns } from "./signs.mjs?v=freeflight";
+import { book, HandSigns } from "./signs.mjs?v=uprising";
 import { arts, followUp } from "./arts.mjs";
 const $ = (s) => document.getElementById(s),
   limit = (n, a, b) => Math.max(a, Math.min(b, n)),
@@ -58,7 +69,13 @@ function distanceTo(o) {
   return Math.hypot(o.x - player.x, o.z - player.z);
 }
 function setFlight(on) {
-  if (screen !== "play" || $("book").open || on === flying || dashTime > 0)
+  if (
+    screen !== "play" ||
+    !["fight", "free"].includes(run.phase) ||
+    $("book").open ||
+    on === flying ||
+    dashTime > 0
+  )
     return;
   flying = on;
   desiredHeight = on ? Math.max(player.y, 14) : 0;
@@ -68,7 +85,13 @@ function setFlight(on) {
   shards(player.x, player.y + 1, player.z, 18, 0x93ffe9, 7);
 }
 function dash(dx = 0, dz = -1) {
-  if (screen !== "play" || $("book").open || t < dashReady) return;
+  if (
+    screen !== "play" ||
+    !["fight", "free"].includes(run.phase) ||
+    $("book").open ||
+    t < dashReady
+  )
+    return;
   dashReady = t + 0.72;
   airBurst = flying;
   dashTime = flying ? burstDuration : 0.24;
@@ -230,6 +253,13 @@ function emitBreak(o, stage, objects, who = null, focus = null, preview = []) {
       destroyForReaction(o, item, stage);
     }
   }
+  if (stage !== "prime") {
+    for (const hunter of run.units) {
+      if (items.some((b) => dist(b, hunter) < 19))
+        hunter.hp -= hunter.boss ? 38 : 30;
+    }
+    resolveKills(run, burstFx);
+  }
   presentBreak(o, stage, items, who, focus, preview);
   if (role === "host")
     pair.send?.({
@@ -252,7 +282,7 @@ function tickBreaks() {
     const hit = arrivals.shift(),
       o = hit.o;
     if (!city.hp(o) || reacting.has(o.id)) continue;
-    if (role && crossImpact(charges.get(o.id), hit, t)) {
+    if (!role || crossImpact(charges.get(o.id), hit, t)) {
       reactionPlan(o, city, hit).forEach((step, stage) => {
         if (stage === 0)
           emitBreak(o, 0, step.objects, null, step.focus, step.preview);
@@ -298,9 +328,28 @@ function receiveBreak(m) {
   presentBreak(core, m.stage, objects, m.who, objectById(m.focus), preview);
 }
 function handleSign(id) {
-  if (screen !== "play" || $("book").open) return;
-  if (id === "one") markSight();
-  fire(id);
+  if (
+    screen !== "play" ||
+    !["fight", "free"].includes(run.phase) ||
+    $("book").open
+  )
+    return;
+  if (id === "one") {
+    markSight();
+    return;
+  }
+  if (id === "pinch") {
+    handLost = 0;
+    grip = "hand";
+    grasp("grab");
+    return;
+  }
+  if (
+    id !== "thumb-up" &&
+    id !== "thumb-down" &&
+    !(flying && (id === "palm" || id.startsWith("swipe-")))
+  )
+    fire(id);
   if (id === "thumb-up") setFlight(true);
   if (id === "thumb-down") setFlight(false);
   const dir = {
@@ -343,27 +392,19 @@ $("strike").onclick = () => {
 const ids = book.map((s) => s.id);
 let selected = ids.indexOf("punch-down"),
   screen = "home",
-  mode = "",
   role = "",
   gpu,
   ready = false;
 let t = 0,
   previous = performance.now(),
   heat = 0,
-  kills = 0,
   ruins = 0,
-  hp = 100,
-  elapsed = 0,
-  spawn = 0,
-  nextEnemy = 0,
-  foes = [],
   lastCombo = {},
   lastCast = -10,
   lastPeerCast = -10,
   lastSync = 0,
   room = "",
   pointer = null,
-  held = false,
   mediaToken = 0,
   rec = null,
   stream = null,
@@ -406,8 +447,6 @@ const profiles = {
   "swipe-right": ["fan", 15, 3],
 };
 let lastRitual = null,
-  shield = 0,
-  slow = 0,
   focus = 0;
 function visible(id, yes) {
   $(id).hidden = !yes;
@@ -418,11 +457,9 @@ function feedback(text) {
 }
 function slots(i) {
   selected = (i + ids.length) % ids.length;
-  $("arts").textContent = arts.get(ids[selected]).name;
+  $("arts").textContent = arts.get(ids[selected]).name + " ▾";
 }
 slots(selected);
-$("prev").onclick = () => slots(selected - 1);
-$("next").onclick = () => slots(selected + 1);
 for (const sign of book) {
   const b = document.createElement("button");
   b.innerHTML = "<small>" + sign.name + "</small>" + arts.get(sign.id).name;
@@ -440,7 +477,7 @@ $("arts").onclick = () => {
 };
 $("close").onclick = () => $("book").close();
 function cutaway(o) {
-  if (screen !== "play") return false;
+  if (screen !== "play") return o.body > 10 && Math.hypot(o.x, o.z) < 44;
   const dx = o.x - camera.x,
     dz = o.z - camera.z,
     s = Math.sin(camera.yaw),
@@ -454,9 +491,23 @@ function cutaway(o) {
   );
 }
 function target() {
-  const candidates = city.near
-    .filter((o) => city.hp(o) > 0 && !lifts.has(o.id) && !cutaway(o))
-    .concat(foes.map((e) => ({ ...e, w: 2.7, d: 2.7, h: 4 })));
+  const locked = run.units
+    .map((u) => ({ u, p: gpu.project(u) }))
+    .filter(({ p }) => !p.behind)
+    .map(({ p, u }) => ({
+      u,
+      d: Math.hypot(((aim.u - p.u) * innerWidth) / innerHeight, aim.v - p.v),
+    }))
+    .sort((a, b) => a.d - b.d)[0];
+  if (
+    locked &&
+    locked.d < (locked.u.boss ? 0.24 : 0.13) &&
+    distanceTo(locked.u) < 85
+  )
+    return { x: locked.u.x, y: locked.u.y, z: locked.u.z };
+  const candidates = city.near.filter(
+    (o) => city.hp(o) > 0 && !lifts.has(o.id) && !cutaway(o),
+  );
   const hit = gpu.sight(aim.u, aim.v, candidates) || gpu.pick(aim.u, aim.v);
   if (hit && Math.hypot(hit.x - player.x, hit.z - player.z) < 85)
     return {
@@ -586,9 +637,9 @@ function apply(p, who, alreadyShown = false) {
   if (["beam", "brand", "thread", "lift", "feather"].includes(shape) && !combo)
     hits = targets.slice(0, shape === "beam" ? 2 : 1);
   if (shape === "stars" && !combo) hits = targets.slice(0, 3);
-  if (shape === "well") hp = Math.min(100, hp + 5);
-  if (["halo", "heart", "cage"].includes(shape)) shield = t + 2;
-  if (shape === "hour") slow = t + 2;
+  if (shape === "well") run.hp = Math.min(100, run.hp + 5);
+  if (["halo", "heart", "cage"].includes(shape)) run.ward = run.time + 2;
+  if (shape === "hour") run.freeze = run.time + 2;
   if (shape === "prism") focus = t + 2;
   const changes = [];
   for (const o of hits) {
@@ -601,26 +652,34 @@ function apply(p, who, alreadyShown = false) {
       ruin(o);
     } else shards(o.x, o.body * 0.6, o.z, 5, o.style.trim, 5);
   }
-  for (const e of foes) {
+  for (const e of run.units) {
     const d = Math.hypot(e.x - p.x, e.z - p.z);
     if (d > radius) continue;
-    e.hp -= power;
+    if (e.guard) {
+      if (combo) {
+        e.guard = false;
+        burstFx("block", e, 5);
+      } else continue;
+    }
+    e.hp -= e.boss ? Math.max(1, Math.floor(power * 0.5)) : power;
     if (shape === "push" || shape === "tide") {
       const f = (shape === "push" ? 4 : -4) / Math.max(1, d);
       e.x += (e.x - p.x) * f;
       e.z += (e.z - p.z) * f;
     }
-    if (e.hp <= 0) {
-      kills++;
-      shards(e.x, 2, e.z, 18, 0xff76ae, 9);
-    }
   }
-  foes = foes.filter((e) => e.hp > 0);
+  resolveKills(run, burstFx);
   if (!alreadyShown) showCast(p, origin);
   if (role === "host") pair.send?.({ k: "event", p, who, changes, ruins });
 }
 function fire(id = ids[selected], point) {
-  if (screen !== "play" || $("book").open || t - lastCast < 0.18) return;
+  if (
+    screen !== "play" ||
+    !["fight", "free"].includes(run.phase) ||
+    $("book").open ||
+    t - lastCast < 0.46
+  )
+    return;
   lastCast = t;
   const p = { ...(point || target()), id };
   if (role === "guest") {
@@ -651,27 +710,23 @@ function resetCity() {
 function rebuild() {
   if (t < restoreAt) return;
   restoreAt = t + 1;
-  if (role === "guest") {
-    pair.send?.({ k: "request-reset" });
-    return;
-  }
+  if (role === "guest" || run.phase !== "free") return;
   resetCity();
   pair.send?.({ k: "reset" });
   feedback("The city rises");
 }
 $("rebuild").onclick = rebuild;
-function start(kind, side = "") {
-  mode = kind;
+function start(side = "") {
+  run = fresh();
+  shown = "";
   role = side;
   screen = "play";
   keys.clear();
-  foes = [];
-  kills = 0;
-  elapsed = 0;
-  hp = 100;
-  spawn = 0.6;
+  grip = "";
+  pointer = null;
+  lastSnapshot = -1;
   heat = 0;
-  shield = slow = focus = 0;
+  focus = 0;
   lastPeerCast = lastCast = -10;
   restoreAt = 0;
   Object.assign(player, { x: side === "guest" ? 3 : 0, z: 0 });
@@ -687,42 +742,32 @@ function start(kind, side = "") {
   cruising = false;
   player.y = mate.y = camera.y = 0;
   camera.lift = 0;
-  if (destination && kind === "sandbox")
+  if (destination)
     camera.yaw = Math.atan2(player.x - destination.x, player.z - destination.z);
   for (const id of ["home", "over", "lobby"]) visible(id, false);
   visible("hud", true);
   visible("exit", true);
-  visible("rebuild", kind === "sandbox");
-  $("label").textContent =
-    kind === "siege"
-      ? "ENDLESS SIEGE / DEFEND THE HEART"
-      : side
-        ? "FREE RUIN / ONLINE DUO"
-        : "FREE RUIN / SOLO";
   music.start();
-  feedback(
-    kind === "siege"
-      ? "Protect the heart"
-      : side
-        ? "The gate is linked"
-        : "Break the skyline",
-  );
+  phaseUI();
+  setAim(0.5, 0.48);
 }
 function home() {
   screen = "home";
   role = "";
-  mode = "";
+  visible("upgrade", false);
+  $("book").close();
   pair.close();
   keys.clear();
   releaseMedia();
-  foes = [];
+  run = fresh();
   resetCity();
   player.x = player.z = 0;
   camera.x = camera.z = 0;
   camera.zoom = 45;
+  camera.lift = 11;
   wakes = [];
   camera.boost = 0;
-  camera.lift = camera.y = player.y = 0;
+  camera.y = player.y = 0;
   for (const id of ["hud", "lobby", "over", "exit"]) visible(id, false);
   visible("home", true);
 }
@@ -730,14 +775,18 @@ function enterMedia() {
   if (mediaMode === "off") enableMedia();
   music.start();
 }
-for (const b of document.querySelectorAll("[data-mode]"))
-  b.onclick = () => {
-    enterMedia();
-    start(b.dataset.mode);
-  };
-$("retry").onclick = () => {
+$("solo").onclick = () => {
   enterMedia();
-  start("siege");
+  start();
+};
+$("retry").onclick = () => {
+  if (role === "host") pair.send({ k: "retry" });
+  start(role);
+};
+$("roam").onclick = () => {
+  run.phase = "free";
+  phaseUI();
+  snapshot();
 };
 $("done").onclick = $("exit").onclick = $("back").onclick = home;
 $("mix").onclick = () => {
@@ -754,10 +803,37 @@ function lobby() {
 }
 $("coop").onclick = lobby;
 const pair = new Pair(
-  (isHost) => start("sandbox", isHost ? "host" : "guest"),
+  (isHost) => start(isHost ? "host" : "guest"),
   (m) => {
     if (!m || screen !== "play") return;
+    if (role === "guest") {
+      if (m.k === "retry") {
+        start("guest");
+        return;
+      }
+      if (m.k === "state") {
+        run = m.run;
+        ruins = m.ruins;
+        phaseUI();
+        return;
+      }
+      if (m.k === "fx") {
+        burstFx(m.kind, m.p, m.r, m.from);
+        return;
+      }
+    } else if (m.k === "pick") {
+      choose(run, "guest", m.id, true);
+      phaseUI();
+      snapshot();
+      return;
+    }
+    if (!["fight", "free"].includes(run.phase)) return;
+    if (role === "host" && m.k === "force") {
+      manipulate(run, "guest", m.action, m.point, mate, arena, m.speed);
+      return;
+    }
     if (m.k === "pos" && Number.isFinite(m.x) && Number.isFinite(m.z)) {
+      mate.yaw = Number.isFinite(m.yaw) ? m.yaw : 0;
       mate.x = m.x;
       mate.z = m.z;
       mate.y = Number.isFinite(m.y) ? limit(m.y, 0, ceiling) : 0;
@@ -796,25 +872,26 @@ const pair = new Pair(
         }
       }
     }
-    if (role === "host" && m.k === "cast" && t - lastPeerCast >= 0.15) {
+    if (role === "host" && m.k === "cast" && t - lastPeerCast >= 0.33) {
       lastPeerCast = t;
       apply(m.p, "guest");
     }
     if (role === "guest" && m.k === "fracture") receiveBreak(m);
-    if (role === "host" && m.k === "request-reset") rebuild();
+
     if (role === "guest" && m.k === "reset") {
       resetCity();
       feedback("The city rises");
     }
     if (
       role === "guest" &&
-      m.k === "event" &&
-      m.p &&
-      arts.has(m.p.id) &&
-      [m.p.x, m.p.y, m.p.z].every(Number.isFinite) &&
+      (m.k === "blocks" ||
+        (m.k === "event" &&
+          m.p &&
+          arts.has(m.p.id) &&
+          [m.p.x, m.p.y, m.p.z].every(Number.isFinite))) &&
       Array.isArray(m.changes)
     ) {
-      if (m.who !== "guest" || m.p.fusion)
+      if (m.k === "event" && (m.who !== "guest" || m.p.fusion))
         showCast(m.p, m.who === "guest" ? player : mate);
       for (const [id, v] of m.changes) {
         if (typeof id !== "string" || !Number.isInteger(v)) continue;
@@ -841,7 +918,7 @@ const pair = new Pair(
       visible("invite", true);
     }
   },
-  "sf-hollow-reactions-v1-",
+  "sf-uprising-v1-",
 );
 $("host").onclick = () => {
   if (ready) pair.room();
@@ -902,7 +979,9 @@ function listen(token) {
           (name) => words === name.toLowerCase(),
         ),
       );
-      if (sign) fire(sign.id);
+      if (/^(grab|catch|throw|crush)$/.test(words))
+        grasp(words === "catch" ? "grab" : words);
+      else if (sign) fire(sign.id);
       else if (/^(cast|blast|fire)$/.test(words)) fire();
     }
   };
@@ -973,7 +1052,16 @@ async function enableMedia() {
           );
           if (id === "one" && slots[0])
             setAim(1 - slots[0][8].x, slots[0][8].y);
-          if (id) handleSign(id);
+          if (grip === "hand") {
+            if (!slots[0]) {
+              if (!handLost) handLost = performance.now();
+              if (performance.now() - handLost > 450) grasp("throw");
+            } else {
+              handLost = 0;
+              if (signs.fist) grasp("crush");
+              else if (!pressed[0]) grasp("throw");
+            }
+          } else if (id) handleSign(id);
         },
         () => visible("preview", true),
         stream,
@@ -999,38 +1087,42 @@ $("av").onclick = () => {
 };
 window.addEventListener("pagehide", releaseMedia);
 function setAim(u, v) {
+  const now = performance.now();
+  flick = Math.min(
+    1,
+    (Math.hypot(u - aim.u, v - aim.v) * 400) / Math.max(12, now - lastAim),
+  );
+  lastAim = now;
   aim.u = limit(u, 0, 1);
   aim.v = limit(v, 0, 1);
   $("cursor").style.left = aim.u * 100 + "vw";
   $("cursor").style.top = aim.v * 100 + "vh";
 }
-setAim(0.5, 0.52);
+
 world.oncontextmenu = (e) => e.preventDefault();
 world.onpointerdown = (e) => {
-  if (screen !== "play") return;
+  if (screen !== "play" || $("hud").hidden) return;
   setAim(e.clientX / innerWidth, e.clientY / innerHeight);
+  if (pointer) return;
   world.setPointerCapture(e.pointerId);
-  pointer = { x: e.clientX, y: e.clientY, drag: false, id: e.pointerId };
+  pointer = { x: e.clientX, id: e.pointerId };
   if (e.button === 0) {
-    fire();
-    held = true;
+    grip = "mouse";
+    grasp("grab");
   }
 };
 world.onpointermove = (e) => {
-  if (pointer) {
-    const dx = e.clientX - pointer.x;
-    if (Math.abs(dx) > 2 || pointer.drag) {
-      camera.yaw -= dx * 0.009;
-      pointer.drag = true;
-      held = false;
-    }
+  if (pointer && pointer.id !== e.pointerId) return;
+  if (pointer && grip !== "mouse") {
+    camera.yaw -= (e.clientX - pointer.x) * 0.009;
     pointer.x = e.clientX;
   }
   setAim(e.clientX / innerWidth, e.clientY / innerHeight);
 };
-world.onpointerup = world.onpointercancel = () => {
+world.onpointerup = world.onpointercancel = (e) => {
+  if (pointer && pointer.id !== e.pointerId) return;
+  if (grip === "mouse") grasp("throw");
   pointer = null;
-  held = false;
 };
 world.onwheel = (e) => {
   camera.zoom = limit(camera.zoom + e.deltaY * 0.035, 12, 67);
@@ -1038,7 +1130,12 @@ world.onwheel = (e) => {
 };
 $("fire").onclick = () => fire();
 window.addEventListener("keydown", (e) => {
-  if (screen !== "play" || $("book").open || e.target.tagName === "INPUT")
+  if (
+    screen !== "play" ||
+    !["fight", "free"].includes(run.phase) ||
+    $("book").open ||
+    e.target.tagName === "INPUT"
+  )
     return;
   if (
     ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(
@@ -1049,17 +1146,20 @@ window.addEventListener("keydown", (e) => {
   keys.add(e.code);
   if (e.code === "Space") fire();
   if (e.repeat) return;
+  if (e.code === "KeyZ") toggleGrip();
+  if (e.code === "KeyX") grasp("crush");
   if (e.code === "KeyP") markSight();
   if (e.code === "KeyE") dash();
   if (e.code === "KeyF") setFlight(!flying);
   if (e.code === "KeyQ") fire("punch-up");
   if (e.code === "KeyR") fire("punch-down");
+  if (e.code === "Escape" && role === "") $("book").showModal();
   if (e.code === "KeyG") $("book").showModal();
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => {
   keys.clear();
-  held = false;
+  grip = "";
   pointer = null;
 });
 for (const btn of document.querySelectorAll("[data-walk]")) {
@@ -1082,9 +1182,10 @@ function move(dt) {
   cruising = !!palm;
   const turn = palm ? axis(palm.x - 0.5) : 0;
   const climb = palm ? axis(0.5 - palm.y) : 0;
-  if (flying && active) {
+  if (active)
     camera.yaw -=
       (turn + Number(keys.has("KeyL")) - Number(keys.has("KeyJ"))) * 1.85 * dt;
+  if (flying && active) {
     desiredHeight = limit(
       desiredHeight +
         (climb + Number(keys.has("KeyT")) - Number(keys.has("KeyC"))) * 38 * dt,
@@ -1117,62 +1218,453 @@ function move(dt) {
     player.y +=
       ((flying ? desiredHeight : 0) - player.y) * (1 - Math.exp(-dt * 6));
   camera.boost = Math.max(0, (camera.boost || 0) - dt * 2.4);
-  const viewLift = mode === "sandbox" ? (flying ? 13 : 5) : 0;
+  const viewLift = flying ? 8 : 2;
   camera.lift += (viewLift - camera.lift) * (1 - Math.exp(-dt * 3));
   const blend = 1 - Math.exp(-dt * 12);
   camera.y += (player.y - camera.y) * blend;
   camera.x += (player.x - camera.x) * blend;
   camera.z += (player.z - camera.z) * blend;
   if (role && t - lastSync > 0.1) {
-    pair.send?.({ k: "pos", x: player.x, z: player.z, y: player.y });
+    pair.send?.({
+      k: "pos",
+      x: player.x,
+      z: player.z,
+      y: player.y,
+      yaw: camera.yaw,
+    });
     lastSync = t;
   }
-  if (held && t - lastCast > 0.36) fire();
+  if (run.hands[me()] && t - lastGripMove > 0.06) {
+    grasp("move");
+    lastGripMove = t;
+  }
 }
-function siege(dt) {
-  elapsed += dt;
-  spawn -= dt;
-  const tier = 1 + Math.floor(elapsed / 22);
-  if (spawn <= 0 && foes.length < 60) {
-    spawn = Math.max(0.28, 1.65 - tier * 0.12);
-    const a = Math.random() * tau,
-      r = 28 + Math.random() * 12;
-    foes.push({
-      x: Math.sin(a) * r,
-      z: Math.cos(a) * r,
-      id: nextEnemy++,
-      hp: 2 + Math.floor(tier / 2),
+let run = fresh(),
+  lastSnapshot = -1,
+  shown = "",
+  grip = "",
+  flick = 0,
+  lastAim = 0,
+  lastGripMove = 0,
+  handLost = 0,
+  record = 0;
+try {
+  record = Number(localStorage.getItem("sf-best")) || 0;
+} catch {}
+function showRecord() {
+  $("record").textContent = record
+    ? "Personal best · " + record.toLocaleString()
+    : "";
+}
+showRecord();
+setAim(0.5, 0.52);
+const me = () => (role === "guest" ? "guest" : "host");
+function snapshot() {
+  if (role === "host") {
+    pair.send?.({ k: "state", run, ruins });
+    lastSnapshot = t;
+  }
+}
+function burstFx(kind, p, r, from) {
+  if (role === "host")
+    pair.send?.({
+      k: "fx",
+      kind,
+      p: { x: p.x, y: p.y, z: p.z, kind: p.kind },
+      r,
+      from,
     });
+  if (distanceTo(p) > 120) return;
+  const col =
+    {
+      bell: 0xff6447,
+      kill: 0xff667f,
+      hurt: 0xff394e,
+      gravity: 0xb887ff,
+      launch: 0xff6a3a,
+      blast: 0xffb856,
+    }[kind] || 0x80ffe2;
+  if (kind === "warning") {
+    music.tone(312, 310, 0.95, 0.26, "triangle");
+    music.tone(462, 464, 0.98, 0.2, "sine", 0.23);
+    if (distanceTo(p) < r) feedback("Move out of the ring!");
+    return;
   }
-  for (const e of foes) {
-    const d = Math.hypot(e.x, e.z),
-      speed = (slow > t ? 0.42 : 1) * (2.5 + tier * 0.38) * dt;
-    if (d > 1.5) {
-      e.x -= (e.x * speed) / d;
-      e.z -= (e.z * speed) / d;
-    } else {
-      if (shield < t) hp -= 6;
-      shards(0, 2, 0, 18, 0xff737b, 6);
-      music.blast(160, false, true);
-      e.hp = 0;
+  if (kind === "grab") {
+    music.tone(135, 610, 0.26, 0.28, "triangle");
+    feedback(p.kind === "missile" ? "Caught!" : "In your grasp");
+  } else if (kind === "throw" || kind === "launch") {
+    music.hiss(0.19, 0.27, 4400);
+    music.tone(450, 71, 0.26, 0.15);
+  } else if (kind === "hurt") {
+    music.blast(84, false, true);
+    $("life").animate([{ opacity: 0.2 }, { opacity: 1 }], 300);
+  } else if (kind === "block") music.tone(620, 870, 0.25, 0.21);
+  else {
+    if (kind === "arc" && from)
+      blasts.push({
+        ...p,
+        shape: "arc",
+        ox: from.x,
+        oz: from.z,
+        r,
+        col,
+        age: 0,
+        life: 0.5,
+      });
+    else
+      blasts.push({
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        shape: kind === "gravity" ? "vortex" : "slam",
+        r,
+        col,
+        age: 0,
+        life: 0.66,
+      });
+    music.blast(156, r >= 13, true);
+    heat = Math.min(1, heat + 0.25);
+    if (!reduced) camera.shake = Math.max(camera.shake, 0.32);
+  }
+  shards(p.x, p.y, p.z, kind === "kill" ? 32 : 10, col, 8);
+}
+function damageBlock(b, damage) {
+  const v = Math.max(0, city.hp(b) - damage);
+  city.damage.set(b.id, v);
+  if (!v) {
+    ruins++;
+    ruin(b);
+  }
+  return [b.id, v];
+}
+const arena = {
+  fx: burstFx,
+  lift(aim, origin) {
+    const b = city
+      .targets(aim.x, aim.z, 11)
+      .find((o) => !o.monument && !lifts.has(o.id) && dist(o, origin) < 55);
+    if (!b) return { kind: "stone", x: origin.x, y: origin.y + 1, z: origin.z };
+    const change = damageBlock(b, 1);
+    pair.send?.({ k: "blocks", changes: [change], ruins });
+    return { kind: "roof", x: b.x, y: b.body, z: b.z, col: b.style.trim };
+  },
+  breakAt(p, r, damage) {
+    const changes = city
+      .targets(p.x, p.z, r)
+      .filter((b) => !lifts.has(b.id) && !reacting.has(b.id))
+      .map((b) => damageBlock(b, damage));
+    if (changes.length) pair.send?.({ k: "blocks", changes, ruins });
+  },
+};
+function grasp(action) {
+  if (screen !== "play" || $("book").open) return;
+  let point = target();
+  if (action === "grab") {
+    const close = run.bolts.find((b) => {
+      if (b.owner) return false;
+      const p = gpu.project(b);
+      return (
+        !p.behind &&
+        Math.hypot(((p.u - aim.u) * innerWidth) / innerHeight, p.v - aim.v) <
+          0.1
+      );
+    });
+    if (close) point = { x: close.x, y: close.y, z: close.z };
+  }
+  const speed = performance.now() - lastAim < 240 ? flick : 0;
+  if (role === "guest") pair.send?.({ k: "force", action, point, speed });
+  else manipulate(run, "host", action, point, player, arena, speed);
+  if (action === "throw" || action === "crush") grip = "";
+}
+function toggleGrip() {
+  grasp(run.hands[me()] ? "throw" : "grab");
+}
+$("grab").onclick = toggleGrip;
+$("crush").onclick = () => grasp("crush");
+function phaseUI() {
+  const key =
+    run.phase + ":" + run.wave + ":" + (run.offers[me()] || []).join();
+  if (shown === key) return;
+  shown = key;
+  const pick = run.phase === "pick",
+    ended = ["lost", "won"].includes(run.phase);
+  if (pick || ended) {
+    keys.clear();
+    pointer = null;
+    grip = "";
+    $("book").close();
+    $("targets").replaceChildren();
+  }
+  visible("upgrade", pick);
+  visible("over", ended);
+  visible("hud", !ended && !pick);
+  visible("rebuild", run.phase === "free" && role !== "guest");
+  if (pick) {
+    $("waveclear").textContent = chapters[run.wave] + " cleared · +15 HP";
+    $("choiceHint").textContent = run.offers[me()]
+      ? "Take one power into the next fight."
+      : "Waiting for your partner…";
+    $("offers").replaceChildren();
+    for (const id of run.offers[me()] || []) {
+      const b = document.createElement("button");
+      b.innerHTML =
+        "<strong>" +
+        mutations[id][0] +
+        "</strong><span>" +
+        mutations[id][1] +
+        "</span>";
+      b.onclick = () => {
+        if (role === "guest") pair.send({ k: "pick", id });
+        else {
+          choose(run, me(), id, !!role);
+          snapshot();
+          phaseUI();
+        }
+      };
+      $("offers").append(b);
     }
-  }
-  foes = foes.filter((e) => e.hp > 0);
-  if (hp <= 0) {
-    screen = "over";
-    held = false;
-    visible("hud", false);
-    visible("over", true);
+  } else if (ended) {
+    const win = run.phase === "won",
+      score = scoreOf(run, ruins);
+    $("outcome").textContent = win ? "THE BELL KEEPER FELL" : "THE HUNT ENDED";
+    $("ending").textContent = win ? "The city is yours." : "They caught you.";
     $("result").textContent =
-      "Held for " +
-      Math.floor(elapsed) +
-      "s · " +
-      kills +
-      " shades banished · " +
+      score +
+      " points · " +
+      run.kills +
+      " hunters · " +
+      run.catches +
+      " missiles caught · " +
       ruins +
       " ruins";
-    keys.clear();
+    $("best").textContent =
+      score > record ? "New personal best" : "Personal best · " + record;
+    record = Math.max(score, record);
+    try {
+      localStorage.setItem("sf-best", String(record));
+    } catch {}
+    showRecord();
+    visible("retry", role !== "guest");
+    visible("roam", win && role !== "guest");
+    if (role === "guest")
+      $("best").textContent += " · Host chooses what’s next";
+    music.tone(win ? 220 : 164, win ? 880 : 40, 1.5, 0.38, "triangle");
+  } else {
+    feedback(run.phase === "free" ? "Free flight" : chapters[run.wave]);
   }
+}
+function simulate(dt) {
+  if (role !== "guest") {
+    step(
+      run,
+      dt,
+      { host: { ...player, yaw: camera.yaw }, guest: role ? mate : null },
+      arena,
+    );
+    if (
+      t - lastSnapshot > 0.065 ||
+      run.phase === "pick" ||
+      run.phase === "won" ||
+      run.phase === "lost"
+    )
+      snapshot();
+  }
+  phaseUI();
+}
+function huntHUD() {
+  const h = run.hands[me()],
+    boss = run.units.find((u) => u.boss),
+    free = run.phase === "free";
+  $("label").textContent = free
+    ? "FREE FLIGHT"
+    : run.wave +
+      1 +
+      " / 4   " +
+      chapters[run.wave].toUpperCase() +
+      (role ? " · DUO" : "");
+  $("score").textContent = free
+    ? ruins + " ruins · " + district(city.cx, city.cz).name
+    : scoreOf(run, ruins) +
+      " pts · " +
+      run.kills +
+      " down" +
+      (run.combo > 1 && run.time - run.last < 3 ? " · ×" + run.combo : "");
+  $("hp").textContent = (role ? "Team " : "") + run.hp + " HP";
+  $("life").value = run.hp;
+  $("build").textContent = run.builds[me()]
+    .map((k) => mutations[k][0])
+    .join(" · ");
+  $("grab").textContent = h ? "Throw · Z" : "Grab · Z";
+  $("crush").disabled = !h;
+  $("guide").textContent = guideText(h, boss, free);
+}
+function guideText(h, boss, free) {
+  if (run.strikes.some((s) => distanceTo(s) < s.r))
+    return "Dash out · E or swipe! The blast hurts hunters too";
+  if (h)
+    return (
+      h.kind.toUpperCase() +
+      " · Aim & " +
+      (grip ? "release" : "press Z") +
+      " to throw · Fist or X to crush"
+    );
+  if (run.bolts.some((b) => !b.owner && dist(player, b) < 16))
+    return "Missile incoming! Pinch or hold click to catch";
+  if (boss)
+    return (
+      "Bell Keeper · " +
+      boss.hp +
+      " HP · Catch its missiles and throw them back"
+    );
+  if (run.units.some((u) => u.guard))
+    return "Armored hunter · Throw a roof or missile to break its shield";
+  if (free) return "Explore the skyline · Point or press P to mark a landmark";
+  if (!run.kills) return "Pinch or hold click on a hunter. Drag, then release.";
+  if (run.kills === 1) return "Grab a rooftop · Aim at a hunter and release";
+  return flying
+    ? "Open palm to steer · T/C altitude · Right drag to turn"
+    : "Grab rooftops for ammo · Space casts · G opens spells";
+}
+function markers() {
+  const list = [...run.units, ...run.bolts.filter((b) => !b.owner)];
+  const root = $("targets");
+  while (root.children.length > list.length) root.lastChild.remove();
+  list.forEach((u, i) => {
+    const el =
+        root.children[i] || root.appendChild(document.createElement("span")),
+      v = gpu.project(u);
+    const outside =
+      v.behind || v.u < 0.03 || v.u > 0.97 || v.v < 0.12 || v.v > 0.9;
+    const left = v.behind ? 1 - v.u : v.u;
+    el.style.left = limit(left, 0.045, 0.955) * 100 + "%";
+    el.style.top = limit(v.behind ? 0.5 : v.v, 0.18, 0.82) * 100 + "%";
+    el.className = outside ? "edge" : u.target ? "missile" : "enemy";
+    el.textContent = outside
+      ? left < 0.5
+        ? "◀"
+        : "▶"
+      : u.target
+        ? "CATCH"
+        : u.boss
+          ? "BELL KEEPER " + u.hp
+          : u.guard
+            ? "ARMORED"
+            : u.shot < 0.8
+              ? "FIRING"
+              : u.hp + " HP";
+  });
+}
+function drawHunt(put) {
+  for (const mark of run.strikes) {
+    const { x, y, z, r, age } = mark;
+    for (const radius of [r, r * Math.max(0.01, 1 - age / 1.55)])
+      put(4, x, y, z, radius * 2, radius * 2, 1.5, 0xff482b, 1, Math.PI / 2);
+    for (let i = 0; i < 10; i++) {
+      const a = (i * tau) / 10 + t,
+        px = x + Math.cos(a) * r,
+        pz = z + Math.sin(a) * r;
+      line(put, px, y, pz, px, y + 3 + age * 6, pz, 0.12, 0xff7e44);
+    }
+  }
+
+  for (const p of run.bolts) {
+    if (p.owner) continue;
+    const victim = p.target === me() ? player : mate;
+    if (dist(victim, p) < 16)
+      line(
+        put,
+        p.x,
+        p.y,
+        p.z,
+        victim.x,
+        victim.y + 2,
+        victim.z,
+        0.065,
+        0xff8453,
+      );
+  }
+  for (const u of run.units) {
+    const { x, y, z, size: s } = u,
+      c = run.freeze > run.time ? 0x85fcff : u.shot < 0.8 ? 0xffefac : 0xff4160;
+    if (u.boss) keeper(put, u);
+    else put(2, x, y, z, 2 * s, 2.4 * s, 2 * s, 0x241531, 0, 0, t);
+    put(4, x, y, z, s * 2.6, s * 2.6, s, c, 1, 0.6, t);
+    for (const side of [-1, 1]) {
+      put(
+        1,
+        x + side * s,
+        y + s * 0.9,
+        z,
+        s * 0.64,
+        s * 2,
+        s * 0.64,
+        c,
+        0.75,
+        0,
+        0,
+        -side * 0.6,
+      );
+      put(
+        2,
+        x + side * s * 0.5,
+        y + 0.2 * s,
+        z + s * 0.8,
+        s * 0.48,
+        s * 0.25,
+        s * 0.48,
+        0xffc577,
+        1,
+      );
+      if (u.heavy || u.boss)
+        put(2, x + side * s * 1.5, y, z, s, s * 2, s, 0xea8456, 0.7, 0, t);
+    }
+    if (u.guard)
+      for (let i = 0; i < 2; i++)
+        put(4, x, y, z, s * 3.3, s * 3.3, 2, 0x80eefe, 1, 0.85 + i, t * 0.6);
+    if (u.boss)
+      for (let j = 0; j < 8; j++) {
+        const a = t + (j * tau) / 8;
+        put(
+          1,
+          x + Math.sin(a) * 9,
+          y + 6,
+          z + Math.cos(a) * 9,
+          2,
+          6,
+          2,
+          c,
+          0.8,
+        );
+      }
+  }
+  for (const [who, h] of Object.entries(run.hands)) {
+    const owner = who === me() ? player : mate;
+    line(put, owner.x, owner.y + 2, owner.z, h.x, h.y, h.z, 0.13, 0x8bffed);
+    put(4, h.x, h.y, h.z, 4.8, 4.8, 2, 0x86faff, 1, t, t * 2);
+    put(
+      h.kind === "roof" ? 0 : 2,
+      h.x,
+      h.y,
+      h.z,
+      2.4,
+      2.6,
+      2.4,
+      h.col || (h.kind === "hunter" ? 0xff5287 : 0xffd893),
+      0.8,
+      t,
+      t * 2,
+    );
+  }
+  for (const b of run.bolts) {
+    const col = b.owner ? 0x92ffeb : 0xff491c;
+    put(2, b.x, b.y, b.z, 1.6, 2.2, 1.6, col, 1, t * 3, t);
+    put(4, b.x, b.y, b.z, 2.5, 2.5, 1, col, 1, t * 2, t);
+    if (b.owner)
+      line(put, b.x, b.y, b.z, b.from.x, b.from.y, b.from.z, 0.14, col);
+  }
+  if (run.ward > run.time)
+    put(4, player.x, player.y + 2, player.z, 6, 6, 2, 0x8affee, 1, 1, t);
 }
 function avatar(put, x, z, col, altitude = 0) {
   const h = altitude + 1.7 + Math.sin(t * 3 + x) * 0.18;
@@ -1483,6 +1975,80 @@ function magic(put, b) {
       spike((i * tau) / 8, reach * 0.7, fade * 19 + 0.25, 2.3);
   }
 }
+function keeper(put, boss = null) {
+  const a = camera.yaw,
+    c = Math.cos(a),
+    s = Math.sin(a),
+    x = boss ? 0 : innerWidth < 650 ? 4 : 12,
+    y = (boss ? boss.y : 20) + Math.sin(t * 1.6) * 0.65;
+  function piece(mesh, dx, dy, dz, w, h, d, col, glow = 0, roll = 0) {
+    put(
+      mesh,
+      (boss?.x || 0) + (x + dx) * c + dz * s,
+      y + dy,
+      (boss?.z || 0) + dz * c - (x + dx) * s,
+      w,
+      h,
+      d,
+      col,
+      glow,
+      0,
+      a,
+      roll,
+    );
+  }
+  piece(4, 0, 2, -4, 21, 21, 5, 0xffac57, 1);
+  piece(4, 0, 2, -4, 19, 19, 3, 0xe96655, 0.75);
+  piece(2, 0, -3, 0, 9, 19, 7, 0x24152e);
+  piece(2, 0, 2, 1, 8, 9, 6, 0x431e3c);
+  piece(2, 0, 1, 4, 4.8, 6, 1.8, 0xf0ccb0);
+  piece(2, 0, -3, 4, 1.3, 3, 1, 0xff6c38, 1);
+  for (const side of [-1, 1]) {
+    piece(2, side * 0.89, 1.8, 4.9, 1.6, 0.45, 0.5, 0xff5724, 1, side * 0.25);
+    piece(1, side * 2.35, 6, 1, 2.3, 7, 2, 0x2b152d, 0, -side * 0.38);
+    for (let j = 0; j < 5; j++) {
+      piece(
+        2,
+        side * (4 + j * 1.4),
+        1 - j * 0.45 + Math.sin(t * 1.7 + j * 0.4),
+        -1,
+        2.3,
+        10 - j * 0.54,
+        3,
+        0x341830,
+        0,
+        -side * (0.54 + j * 0.09),
+      );
+      piece(
+        2,
+        side * (4 + j * 1.4),
+        1 - j * 0.45 + Math.sin(t * 1.7 + j * 0.4),
+        0.6,
+        0.32,
+        6 - j * 0.4,
+        0.6,
+        0xff7451,
+        1,
+        -side * (0.54 + j * 0.09),
+      );
+    }
+  }
+  for (let j = 0; j < 12; j++) {
+    const q = (j * tau) / 12 + t * 0.16;
+    piece(
+      2,
+      Math.cos(q) * 11,
+      2 + Math.sin(q) * 11,
+      -4,
+      0.5,
+      1.5,
+      0.5,
+      0xffc380,
+      1,
+      q - Math.PI / 2,
+    );
+  }
+}
 function draw(put) {
   city.draw(put, cutaway, (b, draw) => {
     const lift = lifts.get(b.id);
@@ -1519,6 +2085,7 @@ function draw(put) {
     );
     return true;
   });
+  if (screen === "home" || screen === "lobby") keeper(put);
   if (screen === "play") {
     for (const o of city.beacons) {
       if (!city.hp(o) || distanceTo(o) > 175) continue;
@@ -1711,42 +2278,7 @@ function draw(put) {
   }
   avatar(put, player.x, player.z, 0x98fff0, player.y);
   if (role) avatar(put, mate.x, mate.z, 0xffb459, mate.y);
-  if (mode === "siege") {
-    const col = shield > t ? 0x88ffee : 0xff5881;
-    put(2, 0, 4 + Math.sin(t * 2) * 0.45, 0, 4, 6, 4, col, 0.95, 0, t);
-    put(4, 0, 3, 0, 8, 8, 2, col, 0.85, 1.04, t);
-    for (const e of foes) {
-      const y = 2 + Math.sin(t * 4 + e.id) * 0.4;
-      put(2, e.x, y, e.z, 2.6, 3.4, 2.6, 0x651c47, 0.35, 0, t);
-      for (const side of [-1, 1]) {
-        put(
-          1,
-          e.x + side * 1.3,
-          y,
-          e.z,
-          1.3,
-          2.8,
-          1.4,
-          0xf04c90,
-          0.7,
-          0,
-          0,
-          side * (1 + 0.4 * Math.sin(t * 7)),
-        );
-        put(
-          2,
-          e.x + side * 0.45,
-          y + 0.48,
-          e.z + 0.68,
-          0.4,
-          0.38,
-          0.4,
-          0xffedbc,
-          1,
-        );
-      }
-    }
-  }
+  if (screen === "play") drawHunt(put);
   for (const b of blasts) magic(put, b);
   for (const d of debris) {
     const size = d.s * Math.min(1, d.life * 4);
@@ -1787,10 +2319,12 @@ function frame(now) {
   camera.shake *= Math.exp(-dt * 7);
   heat = Math.max(0, heat - dt * 0.13);
   if (screen === "play") {
-    move(dt);
-    tickBreaks();
-    if (mode === "siege") siege(dt);
-    music.tick(Math.max(heat, Math.min(0.92, foes.length / 13)));
+    if (["fight", "free"].includes(run.phase) && (role || !$("book").open)) {
+      move(dt);
+      tickBreaks();
+      simulate(dt);
+    }
+    music.tick(Math.max(heat, Math.min(0.95, run.units.length / 7)));
   } else if (screen === "home" && !reduced) camera.yaw += dt * 0.06;
   city.around(camera.x, camera.z);
   for (const b of blasts) b.age += dt;
@@ -1808,31 +2342,10 @@ function frame(now) {
   }
   debris = debris.filter((d) => d.life > 0);
   gpu.render(camera, t, draw);
+  if (screen === "play" && !$("hud").hidden) markers();
   if (screen === "play" && t - lastHud > 0.14) {
     lastHud = t;
-    $("score").textContent =
-      ruins +
-      " ruins · " +
-      district(city.cx, city.cz).name +
-      " (" +
-      city.cx +
-      ", " +
-      city.cz +
-      ")";
-    $("hp").textContent =
-      mode === "siege"
-        ? "Heart " +
-          Math.max(0, hp) +
-          "% · " +
-          kills +
-          " banished · " +
-          Math.floor(elapsed) +
-          "s"
-        : role
-          ? "Partner " +
-            Math.round(Math.hypot(player.x - mate.x, player.z - mate.z)) +
-            " m"
-          : "Q rising fist · R ground slam · G grimoire";
+    huntHUD();
     if (!destination || (!city.hp(destination) && t >= courseDelay))
       chooseCourse();
     const goal = destination,
@@ -1863,7 +2376,7 @@ function frame(now) {
       : "";
     const charge = goal && charges.get(goal.id);
     $("duocore").textContent =
-      role && goal && city.hp(goal) > 0
+      (role || flying) && goal && city.hp(goal) > 0
         ? charge
           ? "CORE CRACKED · " +
             Math.max(0, linkSeconds - t + charge.at).toFixed(1) +
@@ -1871,20 +2384,17 @@ function frame(now) {
             (charge.who === role
               ? "Partner strikes next"
               : "Gold ring → dash into core")
-          : "Cross-dash · core altitude " +
+          : (role ? "Cross-dash · core altitude " : "Dash through core at ") +
             Math.round(coreHeight(goal) - 1.8) +
             " m"
         : "";
     $("fly").textContent = flying ? "Land · F" : "Fly · F";
     $("strike").disabled = !goal || dist > 55 || city.hp(goal) <= 0;
-    $("guide").textContent = flying
-      ? "Palm steers · raise / lower to change height · fist to hover · T/C height"
-      : "Thumbs up to fly · point to mark a landmark for your party";
     if (t > lastTip) $("impact").textContent = "";
   }
   requestAnimationFrame(frame);
 }
-const entrances = [...document.querySelectorAll("[data-mode],#coop")];
+const entrances = [...document.querySelectorAll("#solo,#coop")];
 entrances.forEach((b) => (b.disabled = true));
 try {
   gpu = await renderer(world, () => {
@@ -1892,9 +2402,10 @@ try {
     $("load").textContent = "Graphics connection lost. Reload to return.";
   });
   camera.zoom = 45;
+  camera.lift = 11;
   ready = true;
   entrances.forEach((b) => (b.disabled = false));
-  $("load").textContent = "Choose a mode · keyboard, hand signs or voice";
+  $("load").textContent = "Mouse, touch or camera · no account required";
   requestAnimationFrame(frame);
   const code = new URLSearchParams(location.search).get("room");
   if (code) {

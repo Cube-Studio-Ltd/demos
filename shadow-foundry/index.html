@@ -2,125 +2,133 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width,initial-scale=1,viewport-fit=cover"
-    />
-    <meta name="theme-color" content="#16252e" />
-    <title>Shadow Foundry · The Lantern Coast</title>
-    <link rel="stylesheet" href="style.css?v=flight-school" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#221325" />
+    <title>Shadow Foundry · Cube Studio</title>
+    <link rel="stylesheet" href="hollow.css?v=uprising" />
+    <script defer src="../three.min.js"></script>
     <script defer src="lib/peerjs.min.js"></script>
-    <script type="module" src="game.js?v=flight-school"></script>
+    <script type="module" src="hollow.js?v=uprising"></script>
   </head>
   <body>
-    <canvas id="sea" aria-label="The Lantern Coast"></canvas>
+    <canvas
+      id="world"
+      aria-label="Three dimensional ruins of the Hollow"
+    ></canvas>
+    <div class="grain"></div>
     <header>
-      <a href="../">CUBE STUDIO <span>/ ARCADE</span></a>
+      <a href="../">← CUBE STUDIO</a>
       <div>
-        <button id="sound" aria-label="Toggle sound">Sound on</button
-        ><button id="full" aria-label="Full screen">⛶</button>
+        <button id="av">Camera + voice</button><button id="mix">Sound on</button
+        ><button id="exit" hidden>Leave</button>
       </div>
     </header>
-    <main>
-      <section id="home">
-        <p class="kicker">THE LANTERN COAST</p>
-        <h1>Shadow<br /><i>Foundry</i></h1>
-        <p class="story">
-          A small shadow bird. A lighthouse gone dark.<br />Gather the lost
-          light and guide your flock home.
-        </p>
-        <div class="actions">
-          <a class="gate" href="hollow.html">Enter the Hollow ↗</a>
-          <a href="rift.html" style="pointer-events:auto;background:#ffc979;color:#24172f;padding:9px 20px;border-radius:24px;text-decoration:none;font-weight:bold">Rift Arcade ↗</a>
-          <button class="gold" id="solo" disabled>Fly solo ↗</button
-          ><button id="duo" disabled>Play together</button>
-          <button id="learn" disabled>Flight school</button>
-        </div>
-        <p class="fine">Free to play · Mouse, touch or webcam</p>
-      </section>
-      <section id="lobby" class="panel" hidden>
-        <p class="kicker">TWO BIRDS · ONE LIGHTHOUSE</p>
-        <h2>Fly together</h2>
-        <p>Play on one screen or invite a friend on another device.</p>
-        <div class="actions">
-          <button id="local">Shared keyboard</button
-          ><button id="host" class="gold">Create online room</button>
-          <button id="practiceDuo">Practice the duet</button>
-        </div>
-        <form id="joinform">
-          <label for="code">Room code</label>
-          <div>
-            <input
-              id="code"
-              maxlength="6"
-              autocomplete="off"
-              placeholder="ABC234"
-            /><button id="join">Join room</button>
-          </div>
-        </form>
-        <p id="roomstatus" role="status"></p>
-        <button id="retry" hidden>Try again</button>
-        <button id="copy" hidden>Copy invite link</button>
-        <details id="manual">
-          <summary>Direct connection</summary>
-          <p>
-            Exchange two connection codes if the room service is unavailable.
-            Both players keep this page open.
-          </p>
-          <button id="offer">1 · Create invitation</button
-          ><label for="signal">Connection code</label
-          ><textarea id="signal" rows="2"></textarea
-          ><button id="answer">2 · Make reply</button>
-          <button id="accept">3 · Accept reply</button>
-          <button id="copySignal">Copy code</button>
-        </details>
-        <button class="text" id="back">← Back</button>
-      </section>
-      <section id="hud" hidden>
-        <div class="hudtop">
-          <div>
-            <p class="kicker" id="chapter"></p>
-            <h2 id="place"></h2>
-          </div>
-          <div class="score" id="count"></div>
-        </div>
-        <div id="objective"></div>
-        <div id="lesson" hidden>
-          <progress
-            id="lessonProgress"
-            max="4"
-            value="0"
-            aria-label="Flight school progress"
-          ></progress>
-          <button id="skipLesson">Skip practice →</button>
-          <button id="lessonDuo" hidden>Play together</button>
-        </div>
-        <div id="toast" role="status"></div>
-        <div class="foot">
-          <div>
-            <button id="camera">Use hand</button
-            ><button id="leave">Leave flight</button>
-          </div>
-          <span id="controls"></span>
-        </div>
-      </section>
-      <section id="end" class="panel" hidden>
-        <p class="kicker">THE LANTERN COAST</p>
-        <h2>The coast is awake.</h2>
-        <p id="result"></p>
-        <div class="actions">
-          <button id="film" class="gold">Save a flight film</button
-          ><button id="again">Return to title</button>
-        </div>
-        <p id="filmstatus" role="status"></p>
-      </section>
-      <p id="status" role="status">Opening the coast…</p>
-    </main>
-    <figure id="handView" hidden aria-label="Your local camera preview">
-      <div>
-        <video id="cam" muted playsinline></video><canvas id="bones"></canvas>
+    <main id="home">
+      <small>THE HOLLOW &nbsp; / &nbsp; SOLO + ONLINE CO-OP</small>
+      <h1>Shadow<br /><i>Foundry</i></h1>
+      <p>The city sent an army. Throw it back.</p>
+      <div class="modes">
+        <button id="solo" disabled>Play solo ↗</button
+        ><button id="coop" disabled>Team up</button>
       </div>
-      <figcaption id="handStatus">Looking for your hand…</figcaption>
+      <div id="record"></div>
+      <p class="meta" id="load">Opening the gate…</p>
+    </main>
+    <section id="lobby" class="panel" hidden>
+      <small>SHADOW FOUNDRY / ONLINE DUO</small>
+      <h2>Break it together.</h2>
+      <button id="host">Create room</button>
+      <button id="invite" hidden>Copy invite</button>
+      <form id="join">
+        <label>Room code <input id="code" maxlength="6" /></label
+        ><button>Join</button>
+      </form>
+      <p id="net" role="status"></p>
+      <button id="back">Back</button>
+    </section>
+    <section id="hud" hidden>
+      <div id="top">
+        <small id="label"></small><strong id="score"></strong>
+        <div id="health">
+          <span id="hp"></span
+          ><meter id="life" min="0" max="100" value="100"></meter>
+        </div>
+        <span id="build"></span>
+      </div>
+      <div id="targets"></div>
+      <aside id="navigation">
+        <small>HORIZON</small><strong id="beacon"></strong
+        ><span id="duocore"></span><span id="integrity"></span>
+        <div>
+          <button id="course">Next landmark</button
+          ><button id="strike">Strike core</button>
+        </div>
+      </aside>
+      <div id="impact" aria-live="polite"></div>
+      <div id="cursor"></div>
+      <div class="dock">
+        <nav id="walk" aria-label="Move">
+          <button data-walk="KeyJ" aria-label="Turn left">↶</button
+          ><button data-walk="KeyL" aria-label="Turn right">↷</button>
+          <button data-walk="KeyT" aria-label="Climb">Climb</button
+          ><button data-walk="KeyC" aria-label="Descend">Dive</button
+          ><button data-walk="KeyW" aria-label="Forward">↑</button
+          ><button data-walk="KeyA" aria-label="Left">←</button
+          ><button data-walk="KeyS" aria-label="Back">↓</button
+          ><button data-walk="KeyD" aria-label="Right">→</button>
+        </nav>
+        <div id="guide" role="status"></div>
+        <div id="tools">
+          <button id="grab">Grab · Z</button
+          ><button id="crush">Crush · X</button>
+          <button id="fire">Cast · Space</button><button id="arts"></button>
+          <button id="dash">Dash · E</button><button id="fly">Fly · F</button
+          ><button id="rebuild">Rebuild</button>
+        </div>
+      </div>
+    </section>
+    <section id="upgrade" class="panel" hidden>
+      <small id="waveclear"></small>
+      <h2>Mutate.</h2>
+      <p id="choiceHint"></p>
+      <div id="offers"></div>
+    </section>
+    <dialog id="book">
+      <button id="close">Close</button>
+      <h2>Grimoire</h2>
+      <p>
+        Move with WASD or the arrows. Hold the left mouse button or pinch to
+        pull a hunter, a missile or part of a building. Aim and release to
+        throw. A faster flick hits harder. Close your fist or press X to crush.
+        Drag with the right button to turn. Use Space for the selected spell, or
+        say its name. Point at a distant landmark to mark it for your party, or
+        aim and press P. Thumbs up lifts off. Hold an open palm to cruise, move
+        it left or right to turn, and raise or lower it to climb or dive. Close
+        your hand to hover. Thumbs down lands. On keyboard, fly with WASD, J/L
+        to turn and T/C to climb or descend. Swipe an open hand to dash in that
+        direction. Select any spell below to equip it for Space. Chain Punch up
+        then Punch down within three seconds to break armor.
+      </p>
+      <p>
+        Match the core altitude and dash through its glowing rings. In solo, one
+        hit sets off the reaction. In a team, your partner has three seconds to
+        hit the same core from the side or head-on. Watch the skyline. Each
+        landmark reacts differently.
+      </p>
+      <div id="list"></div>
+    </dialog>
+    <section id="over" class="panel" hidden>
+      <small id="outcome"></small>
+      <h2 id="ending"></h2>
+      <p id="result"></p>
+      <p id="best"></p>
+      <button id="retry">Play again</button>
+      <button id="roam">Explore the ruins</button>
+      <button id="done">Return</button>
+    </section>
+    <figure id="preview" hidden>
+      <video id="cam" muted playsinline></video><canvas id="bones"></canvas>
     </figure>
+    <output id="media"></output>
   </body>
 </html>

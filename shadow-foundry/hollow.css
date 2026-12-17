@@ -92,7 +92,7 @@ h2 {
   margin: 10px 0;
 }
 h1 {
-  font-size: clamp(78px, 11vw, 164px);
+  font-size: clamp(66px, min(12vw, 20vh), 164px);
   text-shadow: 0 6px 26px #170c23;
 }
 h1 i {
@@ -104,7 +104,7 @@ h2 {
 }
 #home {
   left: 5vw;
-  bottom: 9vh;
+  bottom: 11vh;
   text-shadow: 0 2px 6px #160d22;
 }
 #home > p {
@@ -176,7 +176,7 @@ input {
 }
 #impact {
   position: absolute;
-  top: 11%;
+  top: 23%;
   left: 50%;
   transform: translateX(-50%);
   font: italic bold clamp(20px, 3vw, 44px) Georgia;
@@ -363,6 +363,268 @@ dialog::backdrop {
     display: none;
   }
   #keys {
+    display: none;
+  }
+}
+
+body:has(#home:not([hidden])) .grain {
+  background:
+    linear-gradient(90deg, #130d20f5, #180e22ab 36%, transparent 76%),
+    linear-gradient(0deg, #1b0c24c9, transparent 50%);
+}
+h1 {
+  font-weight: 600;
+  line-height: 0.84;
+  margin: 20px 0;
+  letter-spacing: -0.065em;
+}
+h1 i {
+  color: #ffc084;
+}
+#home .meta,
+#record {
+  color: #e9d2bd;
+  font-size: 12px;
+}
+#record:not(:empty) {
+  margin-top: 15px;
+}
+.modes button {
+  padding: 14px 30px;
+  font-size: 17px;
+  font-weight: 650;
+  border-radius: 6px;
+}
+.modes button:first-child,
+#grab,
+#retry,
+#host {
+  color: #23102b;
+  background: #ffbf82;
+  border-color: #ffdaac;
+}
+#top,
+#navigation {
+  background: #1d1128e8;
+  border-radius: 7px;
+  padding: 10px 14px;
+  gap: 3px;
+}
+#top {
+  width: fit-content;
+  border-left: 2px solid #8deeda;
+}
+#top #score,
+#top #hp {
+  padding: 0;
+  background: none;
+}
+#health {
+  display: flex;
+  align-items: center;
+  font: 12px monospace;
+  gap: 9px;
+}
+#life {
+  width: 104px;
+  height: 14px;
+  accent-color: #92ffda;
+}
+meter::-webkit-meter-optimum-value {
+  background: #83edce;
+}
+#build {
+  font-size: 11px;
+  color: #9fffe2;
+}
+#build:empty,
+#duocore:empty {
+  display: none;
+}
+#duocore {
+  font-size: 12px;
+}
+#tools {
+  gap: 4px;
+}
+#tools button {
+  font-size: 13px;
+}
+#guide {
+  width: fit-content;
+  max-width: 72vw;
+  border-radius: 4px;
+  padding: 7px 10px;
+}
+#targets {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#targets span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 1px 5px;
+  background: #310f20dd;
+  color: #ffcdaf;
+  border-radius: 2px;
+  white-space: nowrap;
+  font: bold 11px monospace;
+}
+#targets .enemy {
+  margin-top: -32px;
+  border-bottom: 2px solid #ff527c;
+}
+#targets .missile {
+  margin-top: -19px;
+  color: #ffdf90;
+  border: 1px solid #ffb263;
+}
+#targets .edge {
+  background: #66253c;
+  color: #ffcdab;
+}
+#offers {
+  display: grid;
+  gap: 8px;
+}
+#offers button {
+  text-align: left;
+  padding: 12px 16px;
+  background: #412344;
+}
+#offers strong,
+#offers span {
+  display: block;
+}
+#offers strong {
+  color: #ffce8c;
+  font-size: 17px;
+}
+#offers span {
+  font-size: 13px;
+  margin-top: 2px;
+}
+.panel {
+  z-index: 3;
+  max-height: 90dvh;
+  overflow: auto;
+}
+#mix,
+#av,
+#exit {
+  font-size: 12px;
+}
+#media {
+  bottom: 12px;
+  font-size: 10px;
+  max-width: 23vw;
+}
+#tools button:disabled {
+  cursor: default;
+}
+@media (max-width: 920px) {
+  #media {
+    bottom: 105px;
+  }
+  figure {
+    bottom: 155px;
+  }
+  #tools {
+    max-width: 90vw;
+  }
+  #hud {
+    inset: 56px 3vw 14px;
+  }
+  #navigation {
+    max-width: 45vw;
+  }
+  #impact {
+    top: 31%;
+  }
+}
+@media (max-width: 650px) {
+  #home {
+    width: 90vw;
+    bottom: 15vh;
+  }
+  #home > p {
+    font-size: 15px;
+  }
+  #home .meta {
+    max-width: 62vw;
+  }
+  #media {
+    display: none;
+  }
+  #av,
+  #mix,
+  #exit {
+    font-size: 10px;
+    padding: 6px;
+  }
+  #navigation {
+    position: absolute;
+    top: 0;
+    right: 0;
+    max-width: 47vw;
+    padding: 6px;
+    gap: 3px;
+    font-size: 11px;
+  }
+  #top {
+    max-width: 50%;
+    padding: 6px;
+    font-size: 12px;
+  }
+  #life {
+    width: 57px;
+  }
+  #navigation button,
+  #tools button,
+  #walk button {
+    padding: 5px 6px;
+    font-size: 11px;
+  }
+  #guide {
+    font-size: 11px;
+  }
+  #impact {
+    max-width: 86vw;
+    font-size: 18px;
+  }
+  #home .modes button {
+    padding: 12px 19px;
+  }
+  figure {
+    bottom: 26vh;
+  }
+  #targets span {
+    font-size: 9px;
+  }
+}
+@media (max-height: 490px) {
+  #home {
+    bottom: 2vh;
+  }
+  h1 {
+    font-size: 16vh;
+    margin: 6px 0;
+  }
+  #home > p {
+    margin: 6px 0;
+  }
+  #home small {
+    display: none;
+  }
+  #tools button,
+  #walk button {
+    padding: 3px 6px;
+  }
+  #hud {
+    top: 50px;
+  }
+  #impact {
     display: none;
   }
 }

@@ -116,6 +116,7 @@ export class HandSigns {
     this.last = 0;
     this.travel = null;
     this.openPalm = null;
+    this.fist = false;
   }
   read(hand, now, aspect = 1) {
     if (!hand || hand.length !== 21) {
@@ -125,6 +126,7 @@ export class HandSigns {
     if (now - this.last > 300) this.reset();
     this.last = now;
     const g = decode(hand, aspect);
+    this.fist = g.form === "punch" && !g.pose;
     this.openPalm = g.form === "swipe" ? { x: g.x / aspect, y: g.y } : null;
     if (!g.form || this.history.at(-1)?.form !== g.form) this.history = [];
     this.history.push({ ...g, t: now });
