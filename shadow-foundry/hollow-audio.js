@@ -20,35 +20,80 @@ export class Score {
       gain = c.createGain(),
       filter = c.createBiquadFilter();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.105, now + 0.25);
-    gain.gain.linearRampToValueAtTime(0.16, now + 1.4);
+
     filter.type = "lowpass";
     filter.frequency.setValueAtTime(140, now);
-    filter.frequency.exponentialRampToValueAtTime(1400 + tier * 700, now + 1.5);
+
     filter.connect(gain);
     gain.connect(this.master);
     const nodes = [];
-    const root = [55, 65.41, 73.42, 82.41][seed % 4];
-    for (const mult of [1, 2.013, 3, 6.02].slice(0, tier + 1)) {
+    const root = [59, 123, 41, 174, 48][seed];
+    const partials = [
+      [1, 1.502, 3.01],
+      [1, 2.03, 6.01],
+      [1, 1.01, 2.5],
+      [1, 2.01, 4.5],
+      [1, 1.012, 1.5, 3.003],
+    ][seed];
+    for (const mult of partials) {
       const o = c.createOscillator();
-      o.type = mult === 1 ? "sine" : "triangle";
-      o.frequency.setValueAtTime(root * mult * 0.58, now);
-      o.frequency.exponentialRampToValueAtTime(root * mult, now + 1.24);
+      o.type = mult === 1 ? "sine" : seed === 1 ? "sawtooth" : "triangle";
+      o.frequency.value = root * mult;
       o.connect(filter);
       o.start();
       nodes.push(o);
     }
     const pulse = c.createOscillator(),
-      depth = c.createGain();
-    depth.gain.value = 0.046;
-    pulse.frequency.setValueAtTime(2, now);
-    pulse.frequency.linearRampToValueAtTime(5 + tier * 2, now + 1.65);
+      depth = c.createGain(),
+      pan = c.createStereoPanner();
+    gain.disconnect();
+    gain.connect(pan);
+    pan.connect(this.master);
+    depth.gain.value = 0.025;
+    pulse.frequency.value = 2;
     pulse.connect(depth);
     depth.connect(gain.gain);
     pulse.start();
     nodes.push(pulse);
+    const rush = c.createBufferSource(),
+      air = c.createBiquadFilter(),
+      wind = c.createGain();
+    const buffer = c.createBuffer(1, c.sampleRate, c.sampleRate),
+      samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    rush.buffer = buffer;
+    rush.loop = true;
+    air.type = "bandpass";
+    air.Q.value = 2;
+    wind.gain.value = 0;
+    rush.connect(air);
+    air.connect(wind);
+    wind.connect(pan);
+    rush.start();
+    nodes.push(rush);
+    const tune = (param, value) =>
+      param.setTargetAtTime(value, c.currentTime, 0.035);
+    this.modulate = ({ u, v, power, roll, speed, span, lift }) => {
+      const energy = power * 0.48 + lift * 0.23 + span * 0.29;
+      const pitch =
+        root * (0.86 + energy * 0.84 + (1 - v) * 0.31 + speed * 0.16);
+      partials.forEach((n, i) =>
+        tune(nodes[i].frequency, pitch * n * (1 + roll * i * 0.016)),
+      );
+      tune(pan.pan, (u - 0.5) * 1.44);
+      tune(filter.frequency, 260 + energy * 1650 + speed * 1850);
+      tune(gain.gain, 0.075 + energy * 0.103 + speed * 0.035);
+      tune(depth.gain, 0.019 + energy * 0.032);
+      tune(pulse.frequency, 1.7 + energy * 9 + speed * 6);
+      tune(
+        air.frequency,
+        270 + lift * 940 + speed * 2150 + Math.abs(roll) * 160,
+      );
+      tune(wind.gain, 0.012 + speed * 0.53 + energy * 0.048);
+    };
     this.endCharge = () => {
       const at = c.currentTime;
+      wind.gain.setTargetAtTime(0, at, 0.018);
       gain.gain.cancelScheduledValues(at);
       gain.gain.setTargetAtTime(0, at, 0.023);
       depth.gain.setTargetAtTime(0, at, 0.023);
@@ -57,10 +102,17 @@ export class Score {
         gain.disconnect();
         filter.disconnect();
         depth.disconnect();
+        pan.disconnect();
+        wind.disconnect();
+        air.disconnect();
       };
     };
   }
+  follow(m) {
+    this.modulate?.(m);
+  }
   silence() {
+    this.modulate = null;
     this.endCharge?.();
     this.endCharge = null;
   }

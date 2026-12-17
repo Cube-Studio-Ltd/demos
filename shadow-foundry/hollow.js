@@ -1,12 +1,5 @@
-import {
-  Seal,
-  paths,
-  riteFor,
-  drawSeal,
-  drawCharge,
-  choices,
-  center,
-} from "./seals.mjs?v=ascend";
+import { Weave, paths, riteFor, measure, safeMotion } from "./weave.mjs";
+import { drawWeave } from "./seals.mjs?v=hands";
 import { payload, trajectory, pilotPose } from "./motion.mjs";
 import {
   fresh,
@@ -21,7 +14,7 @@ import {
 } from "./uprising.mjs?v=motion";
 import { renderer } from "./hollow-render.js?v=uprising";
 import { City, district, architecture } from "./hollow-world.mjs?v=reactions";
-import { Score } from "./hollow-audio.js?v=ascend";
+import { Score } from "./hollow-audio.js?v=hands";
 import {
   coreHeight,
   coreRadius,
@@ -340,77 +333,33 @@ function receiveBreak(m) {
     : [];
   presentBreak(core, m.stage, objects, m.who, objectById(m.focus), preview);
 }
-const seal = new Seal();
+const seal = new Weave(),
+  second = new HandSigns();
 let summons = [],
-  quietHand = 0;
-const second = new HandSigns();
-const label = (id) =>
-  id === "ok"
-    ? "OK"
-    : id === "fist"
-      ? "Fist"
-      : book.find((b) => b.id === id)?.name;
-const recipe = (p) =>
-  [p.open, p.bridge, p.pose, p.release]
-    .filter(Boolean)
-    .map((id) =>
-      p.id === "punch-down" && id === "fist" ? "Raised fist" : label(id),
-    )
-    .join(" → ");
-const rank = (p) => ["", "I", "II", "III"][p.tier];
-let chargedAt = 0,
-  pendingOpen = null,
+  quietHand = 0,
   remoteCharge = null,
-  syncAt = 0;
-for (const p of paths) {
+  syncAt = 0,
+  previewPoint = null,
+  lastHint = "";
+for (const path of paths) {
   const row = document.createElement("div");
   row.innerHTML =
-    "<b>" +
-    rank(p) +
-    " · " +
-    p.name +
-    "</b> " +
-    (p.bridge ? "Both hands · " : "") +
-    recipe(p);
+    "<b>" + (path.index + 1) + " · " + path.name + "</b>" + path.guide;
   $("recipes").append(row);
 }
 function cancelSeal() {
-  if (seal.mode === "hand") quietHand = performance.now() + 430;
+  if (seal.mode === "hand") quietHand = performance.now() + 450;
   if (seal.mode && role) pair.send?.({ k: "charging", id: null });
-  $("fire").disabled = false;
-  pendingOpen = null;
   music.silence();
   seal.reset();
+  previewPoint = null;
+  lastHint = "";
+  $("fire").disabled = false;
   visible("seal", false);
   visible("aura", false);
-  $("ritual").textContent = "Seals · N";
+  $("ritual").textContent = "Magic · N";
 }
-function charge(path) {
-  chargedAt = t;
-  syncAt = -10;
-  $("aura").style.setProperty(
-    "--tint",
-    "#" + path.color.toString(16).padStart(6, "0"),
-  );
-  $("aura").dataset.tier = path.tier;
-  visible("aura", true);
-  music.charge(path.tier, path.index);
-}
-function nextSign() {
-  const p = seal.options[0];
-  $("seal").innerHTML =
-    "<strong>" +
-    (seal.twin ? "BOTH HANDS · " : "") +
-    (seal.options.length === 1 ? p.name : "OK") +
-    "</strong><br>" +
-    (seal.bridge
-      ? "Match " + label(seal.bridge)
-      : "Aim with " +
-        seal.options
-          .map((r) => (r.id === "punch-down" ? "raised fist" : label(r.pose)))
-          .join(" / "));
-}
-function beginSeal(mode, open = "ok", twin = false) {
+function beginSeal() {
   if (seal.mode) {
     cancelSeal();
     return;
@@ -419,60 +368,56 @@ function beginSeal(mode, open = "ok", twin = false) {
     feedback("Release your grip first");
     return;
   }
-  pendingOpen = null;
-  seal.start(mode, performance.now(), signs.sample?.y, open, twin);
-  $("fire").disabled = twin;
-  music.tone(190, 520, 0.26, 0.22, "triangle");
+  seal.mode = "keys";
   visible("seal", true);
-  $("ritual").textContent = "Cancel · Esc";
-  if (mode === "hand") {
-    charge(seal.options[0]);
-    nextSign();
-    return;
-  }
   $("seal").innerHTML =
-    "<strong>SEALS · Pick a spell</strong> &nbsp; G for hand signs<div id='sealChoices'></div>";
-  for (const [i, path] of paths.entries()) {
+    "<strong>Choose a spell</strong> · G for gestures<div id='sealChoices'></div>";
+  for (const path of paths) {
     const b = document.createElement("button");
-    b.textContent = (i < 9 ? i + 1 : "•") + " " + path.name;
-    b.title = recipe(path);
+    b.textContent = path.index + 1 + " " + path.name;
     b.onclick = () => chooseSeal(path);
     $("sealChoices").append(b);
   }
+  $("ritual").textContent = "Cancel · Esc";
 }
 function chooseSeal(path) {
+  if (!path) return;
+  seal.reset();
   seal.mode = "keys";
-  seal.select(path, performance.now());
-  showAim(path, false);
+  seal.path = path;
+  seal.set("keys", performance.now());
+  previewPoint = null;
+  activate();
 }
-function showAim(path, hand) {
-  if (hand) setAim(0.5, 0.5);
-  charge(path);
-  music.tone(420, 900, 0.32, 0.19, "triangle");
-  $("seal").innerHTML =
-    "<strong>" +
-    rank(path) +
-    " · " +
-    path.name +
-    "</strong> &nbsp; Move " +
-    (hand ? (seal.twin ? "both hands" : "hand") : "cursor") +
-    " to aim<br>" +
-    (hand
-      ? label(path.release) + (seal.twin ? " together" : "")
-      : "Space or Cast") +
-    " to release";
+function activate() {
+  const path = seal.path;
+  syncAt = -10;
+  lastHint = "";
+  $("ritual").textContent = "Cancel · Esc";
+  $("fire").disabled = seal.mode === "hand";
+  $("aura").style.setProperty(
+    "--tint",
+    "#" + path.color.toString(16).padStart(6, "0"),
+  );
+  $("aura").dataset.tier = path.tier;
+  visible("seal", true);
+  visible("aura", true);
+  music.charge(path.tier, path.index);
+  music.tone(138, 570, 0.21, 0.27, "triangle");
 }
-function releaseSeal(byHand = false) {
-  if (seal.mode === "hand" && seal.twin && !byHand) return;
+function point() {
+  if (seal.lock) return seal.lock;
+  return previewPoint || target();
+}
+function releaseSeal() {
   if (!seal.path || t - lastCast < 0.46) return;
-  const id = seal.path.id;
+  const id = seal.path.id,
+    p = { ...point(), motion: { ...seal.m } };
   cancelSeal();
-  fire(id, target(), true);
+  fire(id, p, true);
 }
-function readSeal(id) {
-  const now = performance.now(),
-    hand = signs.sample,
-    other = second.sample;
+function readSeal(id, slots, aspect) {
+  const now = performance.now();
   if (
     screen !== "play" ||
     $("book").open ||
@@ -480,59 +425,88 @@ function readSeal(id) {
     now < quietHand
   )
     return true;
-  if (seal.expired(now)) {
+  if (seal.mode === "keys") return true;
+  if (grip || run.hands[me()]) return false;
+  const event = seal.track(
+    measure(slots[0], signs.sample?.pose, aspect),
+    measure(slots[1], second.sample?.pose, aspect),
+    now,
+  );
+  if (!event) return false;
+  if (event === "cancel") {
     cancelSeal();
     return true;
   }
-  if (!seal.mode) {
-    if (id === "ok") {
-      beginSeal("hand");
-      return true;
-    }
-    // Short poses keep their quick cast. A deliberate hold commits to the sequence.
-    const pose = hand?.pose;
-    const twin = !!(pose && pose === other?.pose && choices(pose, true).length);
-    if (
-      pendingOpen &&
-      (pose !== pendingOpen.pose || pendingOpen.twin !== twin)
-    ) {
-      if (!twin && !pendingOpen.twin && pendingOpen.quick)
-        handleSign(pendingOpen.pose);
-      pendingOpen = null;
-    }
-    if (
-      !grip &&
-      !run.hands[me()] &&
-      pose &&
-      pose !== "ok" &&
-      (twin || choices(pose, false).length)
-    ) {
-      pendingOpen ??= { pose, twin, at: now, quick: false };
-      if (id === pose) pendingOpen.quick = true;
-      if (now - pendingOpen.at >= (twin ? 260 : 450))
-        beginSeal("hand", pose, twin);
-      return true;
-    }
-    return false;
+  if (event === "start" || event === "shift") activate();
+  if (event === "lock") {
+    seal.lock = { ...point() };
+    music.tone(820, 122, 0.21, 0.34, "triangle");
   }
-  const event = seal.track(hand, now, other, id);
-  if (event === "linked") {
-    music.tone(180, 765, 0.36, 0.3, "triangle");
-    nextSign();
+  if (event === "beat") {
+    music.tone(145, 43, 0.39, 0.51);
+    music.hiss(0.17, 0.16, 3500);
   }
-  if (event === "aim") showAim(seal.path, true);
-  if (event === "move") {
-    const a = seal.anchor,
-      b = center(hand, seal.twin ? other : null);
-    setAim(0.5 + (b.x - a.x) * 1.85, 0.5 + (b.y - a.y) * 1.8);
+  if (event === "cast") {
+    releaseSeal();
+    return true;
   }
-  if (event === "release") releaseSeal(true);
+  if (seal.path && !seal.lock && event !== "wait") setAim(seal.m.u, seal.m.v);
   return true;
 }
-$("ritual").onclick = () => beginSeal("keys");
+function updateWeave(now, dt) {
+  if (seal.mode && (seal.expired(now) || $("book").open)) {
+    cancelSeal();
+    return;
+  }
+  if (!seal.path) return;
+  const m = seal.m;
+  if (seal.mode === "keys") {
+    m.speed = performance.now() - lastAim < 120 ? flick : 0;
+    m.u = aim.u;
+    m.v = aim.v;
+    m.roll = (aim.u - 0.5) * 5;
+    m.power =
+      seal.keyAt !== null
+        ? limit(0.22 + (now - seal.keyAt) / 1050, 0, 1)
+        : 0.42;
+    m.span = m.power;
+    m.lift = m.power;
+  } else if (now - seal.last > 125) m.speed *= Math.exp(-dt * 9);
+  if (!seal.lock) {
+    const p = target(),
+      k = 1 - Math.exp(-dt * 24);
+    if (!previewPoint) previewPoint = p;
+    else
+      for (const a of ["x", "y", "z"])
+        previewPoint[a] += (p[a] - previewPoint[a]) * k;
+  }
+  music.follow(m);
+  if (seal.lock) {
+    const screenPoint = gpu.project(seal.lock);
+    if (!screenPoint.behind) setAim(screenPoint.u, screenPoint.v);
+  }
+  $("aura").style.opacity = reduced ? 0.32 : 0.25 + 0.64 * m.power;
+  if (lastHint !== seal.hint) {
+    lastHint = seal.hint;
+    $("seal").innerHTML =
+      "<strong>" +
+      seal.path.name +
+      "</strong> · " +
+      lastHint +
+      "<div id='forceMeter'><i></i></div>";
+  }
+  $("forceMeter").firstChild.style.transform = "scaleX(" + m.power + ")";
+  if (role && t - syncAt > 0.07) {
+    syncAt = t;
+    pair.send?.({ k: "charging", id: seal.path.id, p: point(), motion: m });
+  }
+}
+$("ritual").onclick = beginSeal;
 function summon(p, who) {
   const path = riteFor(p.id);
   if (!path || !validatePoint(p, who === "guest" ? mate : player)) return;
+  p = { ...p, motion: safeMotion(p.motion) };
+  if (!p.sealed) p.motion.lift = 0.85;
   summons.push({ p, who, path, at: t });
   if (role === "host") pair.send?.({ k: "summon", p, who });
   music.tone(
@@ -552,10 +526,9 @@ function tickSummons(dt) {
   for (let i = summons.length - 1; i >= 0; i--) {
     const { at, path, p, who } = summons[i];
     if (t - at < path.flight) {
-      if (role !== "guest" && (p.id === "pinch" || p.id === "tripod")) {
+      if (role !== "guest" && p.id === "tripod") {
         for (const u of run.units) {
-          if (u.boss || u.guard || dist(u, p) > (p.id === "tripod" ? 33 : 17))
-            continue;
+          if (u.boss || u.guard || dist(u, p) > 33) continue;
           const k = 1 - Math.exp(-dt * 3.3);
           u.x += (p.x - u.x) * k;
           u.z += (p.z - u.z) * k;
@@ -798,7 +771,11 @@ function showCast(p, origin) {
     ox: origin.x,
     oz: origin.z,
     shape,
-    r: tier ? r * (1.1 + tier * 0.3) : big ? r * 1.4 : r,
+    r: tier
+      ? r * (1 + tier * 0.18 + (p.motion?.power || 0) * 0.52)
+      : big
+        ? r * 1.4
+        : r,
     col,
     age: 0,
     life: big ? 1.7 : 1.08,
@@ -898,6 +875,7 @@ function apply(p, who, landed = false) {
     y: p.y,
     z: p.z,
     fusion: !!fusion,
+    motion: safeMotion(p.motion),
     sealed: !!p.sealed && !!riteFor(p.id),
     landed,
     combo: combo?.name || "",
@@ -907,11 +885,22 @@ function apply(p, who, landed = false) {
   const [shape, r, base] = profiles[p.id],
     radius =
       r *
-      Math.max(fusion ? 2.2 : combo ? 1.65 : 1, tier ? 1.1 + tier * 0.3 : 1),
-    power = base + [0, 6, 10, 18][tier] + (combo ? 3 : 0) + (focus > t ? 1 : 0);
+      Math.max(
+        fusion ? 2.2 : combo ? 1.65 : 1,
+        tier ? 1 + tier * 0.18 + p.motion.power * 0.52 : 1,
+      ),
+    power =
+      base +
+      Math.round([0, 7, 13, 22][tier] * (0.5 + 0.5 * p.motion.power)) +
+      (combo ? 3 : 0) +
+      (focus > t ? 1 : 0);
   const targets = city.targets(p.x, p.z, radius);
   let hits = targets;
-  if (["beam", "brand", "thread", "lift", "feather"].includes(shape) && !combo)
+  if (
+    ["beam", "brand", "thread", "lift", "feather"].includes(shape) &&
+    !combo &&
+    !tier
+  )
     hits = targets.slice(0, shape === "beam" ? 2 : 1);
   if (shape === "stars" && !combo) hits = targets.slice(0, 3);
   if (shape === "well") run.hp = Math.min(100, run.hp + 5);
@@ -1177,13 +1166,16 @@ const pair = new Pair(
     }
     if (m.k === "charging") {
       const path = riteFor(m.id);
-      remoteCharge = path
-        ? {
-            path,
-            at: remoteCharge?.path === path ? remoteCharge.at : t,
-            last: t,
-          }
-        : null;
+      remoteCharge =
+        path && validatePoint({ ...m.p, id: m.id }, mate)
+          ? {
+              p: m.p,
+              motion: safeMotion(m.motion),
+              path,
+              at: remoteCharge?.path === path ? remoteCharge.at : t,
+              last: t,
+            }
+          : null;
       return;
     }
     if (role === "host" && m.k === "cast" && t - lastPeerCast >= 0.33) {
@@ -1277,7 +1269,6 @@ function releaseMedia() {
   $("av").textContent = "Camera + voice";
   signs.reset();
   second.reset();
-  pendingOpen = null;
 }
 function listen(token) {
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1375,7 +1366,11 @@ async function enableMedia() {
             performance.now(),
             video.videoWidth / video.videoHeight,
           );
-          if (grip !== "hand" && readSeal(id)) return;
+          if (
+            grip !== "hand" &&
+            readSeal(id, slots, video.videoWidth / video.videoHeight)
+          )
+            return;
           if (id === "one" && slots[0])
             setAim(1 - slots[0][8].x, slots[0][8].y);
           if (grip === "hand") {
@@ -1480,10 +1475,11 @@ window.addEventListener("keydown", (e) => {
       return;
     }
     if (e.code === "Space") {
-      if (!e.repeat) releaseSeal();
+      if (!e.repeat && seal.mode === "keys" && seal.path)
+        seal.keyAt = performance.now();
       return;
     }
-    if (/^Digit[1-9]$/.test(e.code)) {
+    if (/^Digit[1-5]$/.test(e.code)) {
       if (!e.repeat && seal.mode === "keys")
         chooseSeal(paths[Number(e.code.slice(-1)) - 1]);
       return;
@@ -1503,8 +1499,13 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "Escape" && role === "") $("book").showModal();
   if (e.code === "KeyG") $("book").showModal();
 });
-window.addEventListener("keyup", (e) => keys.delete(e.code));
+window.addEventListener("keyup", (e) => {
+  keys.delete(e.code);
+  if (e.code === "Space" && seal.mode === "keys" && seal.keyAt !== null)
+    releaseSeal();
+});
 window.addEventListener("blur", () => {
+  if (seal.mode) cancelSeal();
   keys.clear();
   grip = "";
   pointer = null;
@@ -1570,7 +1571,9 @@ function move(dt) {
     player.y +=
       ((flying ? desiredHeight : 0) - player.y) * (1 - Math.exp(-dt * 6));
   camera.boost = Math.max(0, (camera.boost || 0) - dt * 2.4);
-  const viewLift = flying ? 8 : 2;
+  const raising = seal.lock && (seal.path.index === 0 || seal.path.index === 1);
+  const viewLift =
+    (flying ? 8 : 2) + (raising && !reduced ? 3 * seal.m.lift : 0);
   camera.lift += (viewLift - camera.lift) * (1 - Math.exp(-dt * 3));
   const blend = 1 - Math.exp(-dt * 12);
   camera.y += (player.y - camera.y) * blend;
@@ -1854,7 +1857,7 @@ function simulate(dt) {
   if (role !== "guest") {
     step(
       run,
-      dt,
+      !role && seal.mode === "hand" && seal.path ? dt * 0.38 : dt,
       { host: { ...player, yaw: camera.yaw }, guest: role ? mate : null },
       arena,
     );
@@ -1920,7 +1923,10 @@ function guideText(h, boss, free) {
   if (run.units.some((u) => u.guard))
     return "Armored hunter · Throw a roof or missile to break its shield";
   if (free) return "Explore the skyline · Point or press P to mark a landmark";
-  if (!run.kills) return "Pinch or hold click on a hunter. Drag, then release.";
+  if (!run.kills)
+    return avOn
+      ? "Make an OK circle to aim a meteor · G for all five spells"
+      : "N for magic · Hold click to grab a hunter and release to throw.";
   if (run.kills === 1) return "Grab a rooftop · Aim at a hunter and release";
   return flying
     ? "Open palm to steer · T/C altitude · Right drag to turn"
@@ -1956,36 +1962,30 @@ function markers() {
   });
 }
 function drawHunt(put) {
-  if (seal.mode === "hand" || seal.path)
-    drawCharge(
-      put,
-      line,
-      player,
-      seal.path || seal.options[0],
-      t - chargedAt,
-      t,
-      reduced,
-    );
+  if (seal.path)
+    drawWeave(put, line, player, point(), seal.path, seal.m, t, reduced);
   if (remoteCharge && t - remoteCharge.last < 0.9)
-    drawCharge(
+    drawWeave(
       put,
       line,
       mate,
+      remoteCharge.p,
       remoteCharge.path,
-      t - remoteCharge.at,
+      remoteCharge.motion,
       t,
       reduced,
     );
-  if (seal.path) drawSeal(put, line, target(), seal.path, null, t, reduced);
   for (const cast of summons)
-    drawSeal(
+    drawWeave(
       put,
       line,
+      cast.who === me() ? player : mate,
       cast.p,
       cast.path,
-      (t - cast.at) / cast.path.flight,
+      cast.p.motion,
       t,
       reduced,
+      limit((t - cast.at) / cast.path.flight, 0, 1),
     );
   for (const mark of run.strikes) {
     const { x, y, z, r, age } = mark;
@@ -2601,9 +2601,52 @@ function keeper(put, boss = null, pose = 1) {
   }
 }
 function draw(put) {
+  const falling = summons.find((s) => s.p.sealed && s.path.index === 2);
+  const field =
+    seal.phase === "rock"
+      ? { p: point(), m: seal.m, fade: 1 }
+      : remoteCharge?.path.index === 2 && t - remoteCharge.last < 0.9
+        ? { p: remoteCharge.p, m: remoteCharge.motion, fade: 1 }
+        : falling
+          ? {
+              p: falling.p,
+              m: falling.p.motion,
+              fade: limit(1 - (t - falling.at) / falling.path.flight, 0, 1),
+            }
+          : null;
   city.draw(put, cutaway, (b, draw) => {
     const lift = lifts.get(b.id);
-    if (!lift) return false;
+    if (!lift) {
+      if (b.monument || !field || dist(b, field.p) > 10) return false;
+      const k = field.m.lift * field.fade,
+        angle = field.m.roll * 0.8 * field.fade,
+        origin = field.p,
+        dx = b.x - origin.x,
+        dz = b.z - origin.z;
+      const x = origin.x + dx * Math.cos(angle) - dz * Math.sin(angle),
+        z = origin.z + dz * Math.cos(angle) + dx * Math.sin(angle);
+      architecture(
+        (mesh, X, Y, Z, sx, sy, sz, col, glow, rx = 0, ry = 0, rz = 0) =>
+          draw(
+            mesh,
+            X + x - b.x,
+            Y + k * 8,
+            Z + z - b.z,
+            sx,
+            sy,
+            sz,
+            col,
+            glow,
+            rx,
+            ry,
+            rz,
+          ),
+        b,
+        true,
+        city.hp(b),
+      );
+      return true;
+    }
     const u = limit((t - lift.at) / 1.72, 0, 1),
       k = u * u,
       core = lift.core;
@@ -2867,12 +2910,7 @@ function frame(now) {
   const dt = Math.min(0.12, (now - previous) / 1000);
   previous = now;
   t += dt;
-  if (role && (seal.path || seal.mode === "hand") && t - syncAt > 0.32) {
-    syncAt = t;
-    pair.send?.({ k: "charging", id: (seal.path || seal.options[0]).id });
-  }
-  if (seal.mode && (seal.expired(performance.now()) || $("book").open))
-    cancelSeal();
+  updateWeave(now, dt);
   while (pendingFx.length && pendingFx[0].at <= t) {
     const { kind, p, r, from } = pendingFx.shift();
     playBurst(kind, p, r, from);
