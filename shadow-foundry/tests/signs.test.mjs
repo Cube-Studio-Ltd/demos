@@ -144,3 +144,15 @@ test("open palm supplies continuous mirrored flight input and clears on fist or 
   signs.read(null, 400);
   assert.equal(signs.openPalm, null);
 });
+
+test("a curved OK circle opens seals, a straight pinch still grabs", () => {
+  for (const [mask, expected] of [
+    ["0111", "ok"],
+    ["1111", "pinch"],
+  ]) {
+    const signs = new HandSigns();
+    const points = landmarks(mask, { touch: 0 });
+    signs.read(points, 100, 4 / 3);
+    assert.equal(signs.read(points, 350, 4 / 3), expected);
+  }
+});

@@ -70,7 +70,8 @@ function decode(hand, aspect) {
     dist(p[4], p[17]) > dist(p[5], p[17]) * 1.08;
   let pose = null,
     form = null;
-  if (mask === "0000") {
+  if (mask === "0111" && touch[0] < 0.34) pose = "ok";
+  else if (mask === "0000") {
     form = "punch";
     const dx = p[4].x - p[2].x,
       dy = p[4].y - p[2].y;
@@ -117,6 +118,7 @@ export class HandSigns {
     this.travel = null;
     this.openPalm = null;
     this.fist = false;
+    this.sample = null;
   }
   read(hand, now, aspect = 1) {
     if (!hand || hand.length !== 21) {
@@ -127,6 +129,11 @@ export class HandSigns {
     this.last = now;
     const g = decode(hand, aspect);
     this.fist = g.form === "punch" && !g.pose;
+    this.sample = {
+      pose: this.fist ? "fist" : g.pose,
+      x: g.x / aspect,
+      y: g.y,
+    };
     this.openPalm = g.form === "swipe" ? { x: g.x / aspect, y: g.y } : null;
     if (!g.form || this.history.at(-1)?.form !== g.form) this.history = [];
     this.history.push({ ...g, t: now });

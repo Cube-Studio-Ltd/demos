@@ -628,3 +628,39 @@ meter::-webkit-meter-optimum-value {
     display: none;
   }
 }
+
+#seal {
+  width: fit-content;
+  max-width: min(74vw, 540px);
+  margin-bottom: 6px;
+  padding: 9px 14px;
+  background: linear-gradient(110deg, #28132dfa, #180f26ed);
+  color: #fff3dc;
+  border-left: 3px solid #ffbd6b;
+  font-size: clamp(11px, 1.2vw, 14px);
+  border-radius: 4px;
+  box-shadow: 0 3px 16px #11031e88;
+}
+#seal strong {
+  color: #ffc78a;
+  letter-spacing: 0.07em;
+}
+#seal button {
+  padding: 4px 8px;
+  margin: 4px 4px 0 0;
+}
+#hud:has(#seal:not([hidden])) #guide {
+  display: none;
+}
+#hud:has(#seal:not([hidden])) #cursor {
+  border: 2px dashed #ffdf85;
+  width: 44px;
+  height: 44px;
+  box-shadow: 0 0 18px #ff9131;
+}
+#ritual {
+  color: #ffda99;
+}
+#hud:has(#seal:not([hidden])) #cursor:after {
+  inset: 18px;
+}

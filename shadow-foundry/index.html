@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#221325" />
     <title>Shadow Foundry · Cube Studio</title>
-    <link rel="stylesheet" href="hollow.css?v=uprising" />
+    <link rel="stylesheet" href="hollow.css?v=seals" />
     <script defer src="../three.min.js"></script>
     <script defer src="lib/peerjs.min.js"></script>
-    <script type="module" src="hollow.js?v=motion"></script>
+    <script type="module" src="hollow.js?v=seals"></script>
   </head>
   <body>
     <canvas
@@ -77,11 +77,13 @@
           ><button data-walk="KeyS" aria-label="Back">↓</button
           ><button data-walk="KeyD" aria-label="Right">→</button>
         </nav>
+        <div id="seal" role="status" hidden></div>
         <div id="guide" role="status"></div>
         <div id="tools">
           <button id="grab">Grab · Z</button
           ><button id="crush">Crush · X</button>
-          <button id="fire">Cast · Space</button><button id="arts"></button>
+          <button id="ritual">👌 Seals · N</button
+          ><button id="fire">Cast · Space</button><button id="arts"></button>
           <button id="dash">Dash · E</button><button id="fly">Fly · F</button
           ><button id="rebuild">Rebuild</button>
         </div>
@@ -96,6 +98,20 @@
     <dialog id="book">
       <button id="close">Close</button>
       <h2>Grimoire</h2>
+      <p>
+        <strong>Hand seals</strong> · Make an OK circle with a bent index finger
+        and thumb, keeping the other three straight. Hold for a beat. Choose a
+        pose below, move it to aim, then finish the sequence.
+      </p>
+      <p>
+        👌 → raised fist → open palm · Meteor<br />
+        👌 → V sign → close fist · Fork Lightning<br />
+        👌 → horns → open palm · Gravity Knot
+      </p>
+      <p>
+        Without a camera, press N, choose 1, 2 or 3, aim with the mouse and
+        press Space. Esc cancels. Seals hit harder than quick spells.
+      </p>
       <p>
         Move with WASD or the arrows. Hold the left mouse button or pinch to
         pull a hunter, a missile or part of a building. Aim and release to

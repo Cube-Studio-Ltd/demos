@@ -1,3 +1,4 @@
+import { Seal, paths, riteFor, drawSeal } from "./seals.mjs";
 import { payload, trajectory, pilotPose } from "./motion.mjs";
 import {
   fresh,
@@ -23,7 +24,7 @@ import {
 import { reactions, reactionPlan, drawReaction } from "./reactions.mjs";
 import { Pair } from "./link.js?v=hollow";
 import { Wings, paintHands } from "./stage.js?v=hollow";
-import { book, HandSigns } from "./signs.mjs?v=uprising";
+import { book, HandSigns } from "./signs.mjs?v=seals";
 import { arts, followUp } from "./arts.mjs";
 const $ = (s) => document.getElementById(s),
   limit = (n, a, b) => Math.max(a, Math.min(b, n)),
@@ -331,6 +332,125 @@ function receiveBreak(m) {
     : [];
   presentBreak(core, m.stage, objects, m.who, objectById(m.focus), preview);
 }
+const seal = new Seal();
+let summons = [],
+  quietHand = 0;
+function cancelSeal() {
+  if (seal.mode === "hand") quietHand = performance.now() + 400;
+  seal.reset();
+  visible("seal", false);
+  $("ritual").textContent = "👌 Seals · N";
+}
+function beginSeal(mode) {
+  if (seal.mode) {
+    cancelSeal();
+    return;
+  }
+  if (run.hands[me()] || grip) {
+    feedback("Release your grip first");
+    return;
+  }
+  seal.start(mode, performance.now(), signs.sample?.y);
+  music.tone(190, 520, 0.26, 0.22, "triangle");
+  visible("seal", true);
+  $("ritual").textContent = "Cancel · Esc";
+  $("seal").innerHTML =
+    "<strong>01 / 03 · OK</strong> &nbsp; Choose your sign<br>";
+  for (const [i, path] of paths.entries()) {
+    const b = document.createElement("button");
+    b.textContent = i + 1 + " " + ["✊↑", "✌", "🤘"][i] + " " + path.name;
+    b.onclick = () => chooseSeal(path);
+    $("seal").append(b);
+  }
+}
+function chooseSeal(path, hand) {
+  if (!hand) seal.mode = "keys";
+  seal.select(path, performance.now(), hand);
+  showAim(path, hand);
+}
+function showAim(path, hand) {
+  if (hand) setAim(0.5, 0.5);
+  music.tone(420, 900, 0.32, 0.19, "triangle");
+  $("seal").innerHTML =
+    "<strong>02 / 03 · " +
+    path.name +
+    "</strong> &nbsp; Move " +
+    (hand ? "hand" : "cursor") +
+    " to aim<br>03 · " +
+    (hand ? path.hint : "Space or Cast") +
+    " to release";
+}
+function releaseSeal() {
+  if (!seal.path || t - lastCast < 0.46) return;
+  const id = seal.path.id;
+  cancelSeal();
+  fire(id, target(), true);
+}
+function readSeal(id) {
+  const now = performance.now(),
+    hand = signs.sample;
+  if (
+    screen !== "play" ||
+    $("book").open ||
+    !["fight", "free"].includes(run.phase)
+  )
+    return true;
+  if (now < quietHand) return true;
+  if (seal.expired(now)) {
+    cancelSeal();
+    return true;
+  }
+  if (!seal.mode) {
+    if (id !== "ok") return false;
+    beginSeal("hand");
+    return true;
+  }
+  const event = seal.track(hand, now);
+  if (event === "aim") showAim(seal.path, hand);
+  if (event === "move") {
+    const a = seal.anchor;
+    setAim(0.5 + (hand.x - a.x) * 1.85, 0.5 + (hand.y - a.y) * 1.8);
+  }
+  if (event === "release") releaseSeal();
+  return true;
+}
+$("ritual").onclick = () => beginSeal("keys");
+function summon(p, who) {
+  const path = riteFor(p.id);
+  if (!path || !validatePoint(p, who === "guest" ? mate : player)) return;
+  summons.push({ p, who, path, at: t });
+  if (role === "host") pair.send?.({ k: "summon", p, who });
+  music.tone(
+    path.id === "horns" ? 960 : 310,
+    48,
+    path.flight,
+    0.25,
+    "triangle",
+  );
+  music.hiss(path.flight, 0.17, 1800);
+}
+function launch(p, who) {
+  if (p.id === "punch-down" || (p.sealed && riteFor(p.id))) summon(p, who);
+  else apply(p, who);
+}
+function tickSummons(dt) {
+  for (let i = summons.length - 1; i >= 0; i--) {
+    const { at, path, p, who } = summons[i];
+    if (t - at < path.flight) {
+      if (role !== "guest" && p.id === "pinch") {
+        for (const u of run.units) {
+          if (u.boss || u.guard || dist(u, p) > 17) continue;
+          const k = 1 - Math.exp(-dt * 3.3);
+          u.x += (p.x - u.x) * k;
+          u.z += (p.z - u.z) * k;
+        }
+      }
+      continue;
+    }
+    summons.splice(i, 1);
+    if (role !== "guest") apply(p, who, true);
+  }
+}
 function handleSign(id) {
   if (
     screen !== "play" ||
@@ -554,7 +674,7 @@ function showCast(p, origin) {
   if (Math.hypot(p.x - player.x, p.z - player.z) > 110) return;
   const [shape, r] = profiles[p.id],
     col = colorOf(p.id),
-    big = !!p.combo;
+    big = !!p.combo || p.sealed;
   blasts.push({
     ...p,
     ox: origin.x,
@@ -611,9 +731,9 @@ function validatePoint(p, origin) {
     Math.abs(p.y) < 100
   );
 }
-function apply(p, who, alreadyShown = false) {
+function apply(p, who, landed = false) {
   const origin = who === "guest" ? mate : player;
-  if (!validatePoint(p, origin)) return;
+  if (!landed && !validatePoint(p, origin)) return;
   const other = lastRitual;
   const fusion =
     role === "host" &&
@@ -631,12 +751,14 @@ function apply(p, who, alreadyShown = false) {
     y: p.y,
     z: p.z,
     fusion: !!fusion,
+    sealed: !!p.sealed && !!riteFor(p.id),
+    landed,
     combo: combo?.name || "",
   };
   lastCombo[who] = { id: p.id, at: t };
   const [shape, r, base] = profiles[p.id],
-    radius = r * (fusion ? 2.2 : combo ? 1.65 : 1),
-    power = base + (combo ? 3 : 0) + (focus > t ? 1 : 0);
+    radius = r * (fusion ? 2.2 : combo ? 1.65 : p.sealed ? 1.4 : 1),
+    power = base + (p.sealed ? 6 : 0) + (combo ? 3 : 0) + (focus > t ? 1 : 0);
   const targets = city.targets(p.x, p.z, radius);
   let hits = targets;
   if (["beam", "brand", "thread", "lift", "feather"].includes(shape) && !combo)
@@ -667,6 +789,7 @@ function apply(p, who, alreadyShown = false) {
         burstFx("block", e, 5);
       } else continue;
     }
+    if (p.sealed && shape === "arc") burstFx("arc", e, 3, p);
     e.hitAt = run.time;
     e.hp -= e.boss ? Math.max(1, Math.floor(power * 0.5)) : power;
     if (shape === "push" || shape === "tide") {
@@ -676,10 +799,11 @@ function apply(p, who, alreadyShown = false) {
     }
   }
   resolveKills(run, burstFx);
-  if (!alreadyShown) showCast(p, origin);
+  showCast(p, origin);
   if (role === "host") pair.send?.({ k: "event", p, who, changes, ruins });
 }
-function fire(id = ids[selected], point) {
+function fire(id = ids[selected], point, sealed = false) {
+  if (seal.mode) return;
   if (
     screen !== "play" ||
     !["fight", "free"].includes(run.phase) ||
@@ -688,15 +812,21 @@ function fire(id = ids[selected], point) {
   )
     return;
   lastCast = t;
-  const p = { ...(point || target()), id };
+  const p = { ...(point || target()), id, sealed };
   if (role === "guest") {
+    if (sealed || id === "punch-down") {
+      pair.send?.({ k: "cast", p });
+      return;
+    }
     const combo = followUp(lastCombo.guest, id, t);
     lastCombo.guest = { id, at: t };
     showCast({ ...p, combo: combo?.name || "" }, player);
     pair.send?.({ k: "cast", p });
-  } else apply(p, "host");
+  } else launch(p, "host");
 }
 function resetCity() {
+  cancelSeal();
+  summons = [];
   lifts.clear();
   reacting.clear();
   contacts = [];
@@ -888,8 +1018,9 @@ const pair = new Pair(
     }
     if (role === "host" && m.k === "cast" && t - lastPeerCast >= 0.33) {
       lastPeerCast = t;
-      apply(m.p, "guest");
+      if (validatePoint(m.p, mate)) launch(m.p, "guest");
     }
+    if (role === "guest" && m.k === "summon" && m.p) summon(m.p, m.who);
     if (role === "guest" && m.k === "fracture") receiveBreak(m);
 
     if (role === "guest" && m.k === "reset") {
@@ -905,7 +1036,7 @@ const pair = new Pair(
           [m.p.x, m.p.y, m.p.z].every(Number.isFinite))) &&
       Array.isArray(m.changes)
     ) {
-      if (m.k === "event" && (m.who !== "guest" || m.p.fusion))
+      if (m.k === "event" && (m.who !== "guest" || m.p.fusion || m.p.landed))
         showCast(m.p, m.who === "guest" ? player : mate);
       for (const [id, v] of m.changes) {
         if (typeof id !== "string" || !Number.isInteger(v)) continue;
@@ -958,6 +1089,7 @@ $("invite").onclick = async () => {
 };
 
 function releaseMedia() {
+  if (seal.mode === "hand") cancelSeal();
   mediaToken++;
   avOn = false;
   micOk = false;
@@ -1054,7 +1186,9 @@ async function enableMedia() {
       const video = $("cam");
       await wings.enable(
         video,
-        (x, y) => setAim(x, 1 - y),
+        (x, y) => {
+          if (!seal.mode) setAim(x, 1 - y);
+        },
         () => {},
         false,
         (slots, pressed) => {
@@ -1064,6 +1198,7 @@ async function enableMedia() {
             performance.now(),
             video.videoWidth / video.videoHeight,
           );
+          if (grip !== "hand" && readSeal(id)) return;
           if (id === "one" && slots[0])
             setAim(1 - slots[0][8].x, slots[0][8].y);
           if (grip === "hand") {
@@ -1120,14 +1255,14 @@ world.onpointerdown = (e) => {
   if (pointer) return;
   world.setPointerCapture(e.pointerId);
   pointer = { x: e.clientX, id: e.pointerId };
-  if (e.button === 0) {
+  if (e.button === 0 && !seal.mode) {
     grip = "mouse";
     grasp("grab");
   }
 };
 world.onpointermove = (e) => {
   if (pointer && pointer.id !== e.pointerId) return;
-  if (pointer && grip !== "mouse") {
+  if (pointer && grip !== "mouse" && !seal.mode) {
     camera.yaw -= (e.clientX - pointer.x) * 0.009;
     pointer.x = e.clientX;
   }
@@ -1142,7 +1277,7 @@ world.onwheel = (e) => {
   camera.zoom = limit(camera.zoom + e.deltaY * 0.035, 12, 67);
   e.preventDefault();
 };
-$("fire").onclick = () => fire();
+$("fire").onclick = () => (seal.mode ? releaseSeal() : fire());
 window.addEventListener("keydown", (e) => {
   if (
     screen !== "play" ||
@@ -1157,8 +1292,27 @@ window.addEventListener("keydown", (e) => {
     )
   )
     e.preventDefault();
+  if (e.code === "KeyN") {
+    if (!e.repeat) beginSeal("keys");
+    return;
+  }
+  if (seal.mode) {
+    if (e.code === "Escape") {
+      cancelSeal();
+      return;
+    }
+    if (e.code === "Space") {
+      if (!e.repeat) releaseSeal();
+      return;
+    }
+    if (/^Digit[123]$/.test(e.code)) {
+      if (!e.repeat) chooseSeal(paths[Number(e.code.slice(-1)) - 1]);
+      return;
+    }
+    if (["KeyZ", "KeyX", "KeyQ", "KeyR"].includes(e.code)) return;
+  }
   keys.add(e.code);
-  if (e.code === "Space") fire();
+  if (e.code === "Space" && !e.repeat) fire();
   if (e.repeat) return;
   if (e.code === "KeyZ") toggleGrip();
   if (e.code === "KeyX") grasp("crush");
@@ -1189,7 +1343,12 @@ function move(dt) {
     z = down("KeyS", "ArrowDown") - down("KeyW", "ArrowUp");
   const active = !$("book").open;
   const palm =
-    active && flying && avOn && performance.now() - signs.last < 230
+    active &&
+    !seal.mode &&
+    performance.now() > quietHand &&
+    flying &&
+    avOn &&
+    performance.now() - signs.last < 230
       ? signs.openPalm
       : null;
   const axis = (v) => Math.sign(v) * limit((Math.abs(v) - 0.1) / 0.24, 0, 1);
@@ -1411,6 +1570,7 @@ const arena = {
   },
 };
 function grasp(action) {
+  if (seal.mode) return;
   if (screen !== "play" || $("book").open) return;
   let point = target();
   if (action === "grab") {
@@ -1443,6 +1603,8 @@ function phaseUI() {
   const pick = run.phase === "pick",
     ended = ["lost", "won"].includes(run.phase);
   if (pick || ended) {
+    cancelSeal();
+    summons = [];
     keys.clear();
     pointer = null;
     grip = "";
@@ -1508,6 +1670,7 @@ function phaseUI() {
   }
 }
 function simulate(dt) {
+  tickSummons(dt);
   if (role !== "guest") {
     step(
       run,
@@ -1613,6 +1776,17 @@ function markers() {
   });
 }
 function drawHunt(put) {
+  if (seal.path) drawSeal(put, line, target(), seal.path, null, t, reduced);
+  for (const cast of summons)
+    drawSeal(
+      put,
+      line,
+      cast.p,
+      cast.path,
+      (t - cast.at) / cast.path.flight,
+      t,
+      reduced,
+    );
   for (const mark of run.strikes) {
     const { x, y, z, r, age } = mark;
     for (const radius of [r, r * Math.max(0.01, 1 - age / 1.55)])
@@ -2493,6 +2667,8 @@ function frame(now) {
   const dt = Math.min(0.12, (now - previous) / 1000);
   previous = now;
   t += dt;
+  if (seal.mode && (seal.expired(performance.now()) || $("book").open))
+    cancelSeal();
   while (pendingFx.length && pendingFx[0].at <= t) {
     const { kind, p, r, from } = pendingFx.shift();
     playBurst(kind, p, r, from);
