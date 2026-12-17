@@ -1,4 +1,5 @@
-const spells = [
+import { registry, spells, schoolOf, formOf } from "./arsenal.mjs";
+const starters = [
   [
     "punch-down",
     "Meteor",
@@ -40,7 +41,7 @@ const spells = [
     "Show both palms. Join, spread, lift and press them together overhead.",
   ],
 ];
-export const paths = spells.map(
+export const paths = starters.map(
   ([id, name, color, flight, tier, guide], index) => ({
     id,
     name,
@@ -51,7 +52,8 @@ export const paths = spells.map(
     index,
   }),
 );
-export const riteFor = (id) => paths.find((p) => p.id === id);
+export const riteFor = (id) =>
+  registry.get(id) || paths.find((p) => p.id === id);
 const clamp = (x, min = 0, max = 1) => Math.max(min, Math.min(max, x));
 const angle = (x) => Math.atan2(Math.sin(x), Math.cos(x));
 export function measure(h, pose, aspect = 1) {
@@ -64,7 +66,7 @@ export function measure(h, pose, aspect = 1) {
   const pair =
     long(8) && long(12) && !long(16) && !long(20) && d(8, 12) < 0.52 * size;
   return {
-    pose: circle ? "ok" : pair ? "two" : pose,
+    pose: circle ? "ok" : pair && pose !== "peace" ? "two" : pose,
     x: 1 - h[9].x,
     y: h[9].y,
     tipX: 1 - (h[8].x + h[circle ? 4 : 12].x) / 2,
@@ -113,6 +115,8 @@ export class Weave {
     this.reset();
   }
   reset() {
+    this.rune = null;
+    this.together = null;
     this.mode = null;
     this.path = null;
     this.phase = "";
@@ -129,6 +133,8 @@ export class Weave {
     this.keyAt = null;
   }
   get hint() {
+    if (this.phase === "channel")
+      return "Aim · Swipe or punch ↑ ↓ ← → · Two fists / palms";
     return hints[this.phase] || "";
   }
   set(phase, now) {
@@ -147,8 +153,77 @@ export class Weave {
     this.peak = h.y;
     this.set(["aim", "fork", "rock", "blade", "join"][index], now);
   }
-  track(a, b, now) {
+  track(a, b, now, event) {
     if (this.expired(now)) return "cancel";
+    if (this.phase === "element") {
+      if (!a) return "wait";
+      this.last = now;
+      const e = schoolOf(a.pose);
+      if (e !== this.rune) {
+        this.rune = e;
+        this.since = now;
+      }
+      if (e < 0 || now - this.since < 160) return "wait";
+      this.path = spells[e * 10];
+      this.base = this.prev = a;
+      this.set("channel", now);
+      return "start";
+    }
+    if (this.phase === "channel") {
+      if (!a) return "wait";
+      const m = this.m,
+        dt = Math.max(30, now - this.last);
+      m.speed = clamp(
+        (Math.hypot(a.x - this.prev.x, a.y - this.prev.y) * 700) / dt,
+      );
+      this.last = now;
+      this.prev = a;
+      const age = now - this.since;
+      const twin =
+        b &&
+        Math.abs(a.x - b.x) > 0.14 &&
+        (palm(a) && palm(b)
+          ? "twin-palm"
+          : a.pose === "fist" && b.pose === "fist"
+            ? "twin-fist"
+            : null);
+      if (twin !== this.together) {
+        this.together = twin;
+        this.joinedAt = now;
+      }
+      const f = formOf(
+        twin
+          ? now - this.joinedAt >= 130
+            ? twin
+            : null
+          : schoolOf(a.pose) === this.rune
+            ? null
+            : event,
+      );
+      m.power = clamp(0.28 + age / 1800 + 0.35 * m.speed);
+      if (f >= 0 && age > 180) {
+        this.path = spells[this.rune * 10 + f];
+        return "cast";
+      }
+      if (!twin && schoolOf(a.pose) === this.rune) {
+        m.u = clamp(0.5 + (a.x - 0.5) * 1.85, 0.03, 0.97);
+        m.v = clamp(0.5 + (a.y - 0.5) * 1.62, 0.03, 0.97);
+        m.roll = angle(a.roll - this.base.roll);
+        m.lift = clamp(1 - a.y);
+      }
+      return "move";
+    }
+    if (!this.mode && a?.pose === "horns") {
+      if (this.candidate !== "horns") {
+        this.candidate = "horns";
+        this.since = now;
+      }
+      if (now - this.since < 340) return "wait";
+      this.mode = "hand";
+      this.last = now;
+      this.set("element", now);
+      return "element";
+    }
     if (!this.mode) {
       const index =
         palm(a) && palm(b) && Math.abs(a.x - b.x) > 0.2

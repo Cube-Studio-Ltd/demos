@@ -12,7 +12,8 @@ export class Score {
     }
     this.ctx.resume().catch(() => {});
   }
-  charge(tier, seed) {
+  charge(tier, seed, note) {
+    seed %= 5;
     this.silence();
     if (!this.ctx) return;
     const c = this.ctx,
@@ -27,7 +28,7 @@ export class Score {
     filter.connect(gain);
     gain.connect(this.master);
     const nodes = [];
-    const root = [59, 123, 41, 174, 48][seed];
+    const root = note ? note * 0.55 : [59, 123, 41, 174, 48][seed];
     const partials = [
       [1, 1.502, 3.01],
       [1, 2.03, 6.01],

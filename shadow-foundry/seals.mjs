@@ -1,3 +1,4 @@
+import { conjure } from "./spectacle.mjs";
 // All previews and releases share the same measured hand controls.
 const tau = Math.PI * 2;
 function ring(put, x, y, z, r, c, t, angle = Math.PI / 2) {
@@ -46,6 +47,8 @@ export function drawWeave(
   reduced,
   flight = null,
 ) {
+  if (path.element)
+    return conjure(put, line, body, p, path, m, t, reduced, flight);
   const { x, y, z } = p,
     c = path.color;
   const casting = flight !== null,

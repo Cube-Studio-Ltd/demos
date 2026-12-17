@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#221325" />
     <title>Shadow Foundry · Cube Studio</title>
-    <link rel="stylesheet" href="hollow.css?v=vale" />
+    <link rel="stylesheet" href="hollow.css?v=bloom" />
     <script defer src="../three.min.js"></script>
     <script defer src="lib/peerjs.min.js"></script>
-    <script type="module" src="hollow.js?v=vale"></script>
+    <script type="module" src="hollow.js?v=bloom"></script>
   </head>
   <body>
     <canvas
@@ -26,7 +26,7 @@
     <main id="home">
       <small>THE HOLLOW &nbsp; / &nbsp; SOLO + ONLINE CO-OP</small>
       <h1>Shadow<br /><i>Foundry</i></h1>
-      <p>Master five spells. Tear the world apart.</p>
+      <p>Learn five spells. Discover 100 more.</p>
       <div class="modes">
         <button id="solo" disabled>Play solo ↗</button
         ><button id="sandbox" disabled>Sandbox</button
@@ -111,7 +111,8 @@
         <div id="tools">
           <button id="grab">Grab · Z</button
           ><button id="crush">Crush · X</button>
-          <button id="ritual">Magic · N</button
+          <button id="library">100 spells · B</button
+          ><button id="ritual">Magic · N</button
           ><button id="fire">Cast · Space</button><button id="arts"></button>
           <button id="dash">Dash · E</button><button id="fly">Fly · F</button
           ><button id="rebuild">Rebuild</button>
@@ -127,37 +128,58 @@
     <dialog id="book">
       <button id="close">Close</button>
       <h2>Grimoire</h2>
-      <p>
-        Hold the opening pose for a beat. Watch the target, listen to the pitch
-        and move your hand to shape the spell. Keep your wrist in view. Esc
-        cancels.
-      </p>
-      <p>
-        Without a camera, press N and choose 1–5. Aim with the mouse. Hold Space
-        to build power and release to cast.
-      </p>
-      <div id="recipes"></div>
-      <button id="practiceBook">Practice in the meadow ↗</button>
-      <p>
-        Move with WASD or the arrows. Hold the left mouse button or pinch to
-        pull a hunter, a missile or part of a building. Aim and release to
-        throw. A faster flick hits harder. Close your fist or press X to crush.
-        Drag with the right button to turn. Use Space for the selected spell, or
-        say its name. Point at a distant landmark to mark it for your party, or
-        aim and press P. Thumbs up lifts off. Hold an open palm to cruise, move
-        it left or right to turn, and raise or lower it to climb or dive. Close
-        your hand to hover. Thumbs down lands. On keyboard, fly with WASD, J/L
-        to turn and T/C to climb or descend. Swipe an open hand to dash in that
-        direction. Select any spell below to equip it for Space. Chain Punch up
-        then Punch down within three seconds to break armor.
-      </p>
-      <p>
-        Match the core altitude and dash through its glowing rings. In solo, one
-        hit sets off the reaction. In a team, your partner has three seconds to
-        hit the same core from the side or head-on. Watch the skyline. Each
-        landmark reacts differently.
-      </p>
-      <div id="list"></div>
+      <div id="tabs">
+        <button id="basicTab">Basics &amp; controls</button
+        ><button id="spellTab">100 spells</button>
+      </div>
+      <section id="catalog" hidden>
+        <div id="filters">
+          <input
+            id="searchSpell"
+            type="search"
+            placeholder="Find a spell or effect…"
+            aria-label="Search spells"
+          /><select id="school" aria-label="Element">
+            <option value="-1">All elements</option>
+          </select>
+        </div>
+        <div id="selection" aria-live="polite"></div>
+        <div id="spellGrid"></div>
+      </section>
+      <section id="essentials">
+        <p>
+          Hold the opening pose for a beat. Watch the target, listen to the
+          pitch and move your hand to shape the spell. Keep your wrist in view.
+          Esc cancels.
+        </p>
+        <p>
+          Without a camera, press N and choose 1–5. Aim with the mouse. Hold
+          Space to build power and release to cast.
+        </p>
+        <div id="recipes"></div>
+        <button id="practiceBook">Practice in the meadow ↗</button>
+        <p>
+          Move with WASD or the arrows. Hold the left mouse button or pinch to
+          pull a hunter, a missile or part of a building. Aim and release to
+          throw. A faster flick hits harder. Close your fist or press X to
+          crush. Drag with the right button to turn. Use Space for the selected
+          spell, or say its name. Point at a distant landmark to mark it for
+          your party, or aim and press P. Thumbs up lifts off. Hold an open palm
+          to cruise, move it left or right to turn, and raise or lower it to
+          climb or dive. Close your hand to hover. Thumbs down lands. On
+          keyboard, fly with WASD, J/L to turn and T/C to climb or descend.
+          Swipe an open hand to dash in that direction. Select any spell below
+          to equip it for Space. Chain Punch up then Punch down within three
+          seconds to break armor.
+        </p>
+        <p>
+          Match the core altitude and dash through its glowing rings. In solo,
+          one hit sets off the reaction. In a team, your partner has three
+          seconds to hit the same core from the side or head-on. Watch the
+          skyline. Each landmark reacts differently.
+        </p>
+        <div id="list"></div>
+      </section>
     </dialog>
     <section id="over" class="panel" hidden>
       <small id="outcome"></small>

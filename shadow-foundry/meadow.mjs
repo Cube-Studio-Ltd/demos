@@ -8,11 +8,11 @@ function seed(a, b, n) {
   return ((v ^ (v >>> 16)) >>> 0) / 4294967296;
 }
 const colors = {
-  house: [0xffdfad, 0xcb5842],
+  house: [0xffdfad, 0xdb8267],
   mill: [0xf2dab1, 0x34758a],
   tree: [0x286749, 0xa9c448],
-  hill: [0x709444, 0xd0db7a],
-  peak: [0x6f8896, 0xfff7dd],
+  hill: [0x90bf70, 0xd0db7a],
+  peak: [0x839ca8, 0xfff7dd],
   grass: [0x91ba48, 0xffcd5d],
 };
 function plot(a, b) {
@@ -89,6 +89,16 @@ function plot(a, b) {
   }
   return { cx: a, cz: b, objects };
 }
+// 16 grass patches, up to two houses and three trees per tile.
+export function meadowId(id) {
+  if (
+    typeof id !== "string" ||
+    !/^[-]?\d+,[-]?\d+,(?:[0-9]|1[0-9]|20)$/.test(id)
+  )
+    return null;
+  const parts = id.split(",").map(Number);
+  return parts.every(Number.isSafeInteger) ? parts : null;
+}
 export class Meadow extends City {
   tile(a, b) {
     const key = a + "," + b;
@@ -131,7 +141,7 @@ export class Meadow extends City {
     );
   }
   draw(put, cutaway, lift, time = 0) {
-    put(0, this.cx * 32, -1.5, this.cz * 32, 1200, 3, 1200, 0x83ae49);
+    put(0, this.cx * 32, -1.5, this.cz * 32, 1200, 3, 1200, 0x9ac56d);
     for (const { tile, d } of this.tiles) {
       for (const o of tile.objects) {
         const { x, z, kind, w, id } = o,
@@ -187,26 +197,26 @@ export function scenery(put, o, hp, time, d) {
     h = o.h * (0.36 + (0.64 * hp) / o.max);
   const part = (mesh, dx, y, dz, W, H, D, col, turn = 0, tilt = 0) =>
     put(mesh, x + dx, y, z + dz, W, H, D, col, 0, 0, turn, tilt);
-  if (d < 4) part(3, 1, 0.025, -0.7, w * 1.35, 0.05, w * 1.15, 0x4c813f);
+  if (d < 4) part(3, 1, 0.025, -0.7, w * 1.35, 0.05, w * 1.15, 0x76a759);
   if (kind === "peak" || kind === "hill") {
     if (kind === "hill") {
       part(6, 0, -0.4, 0, w, h * 2, w, style.wall, 0.3);
-      part(6, -w * 0.28, -0.6, 4, w * 0.66, h * 1.28, w * 0.68, 0x90b84d);
+      part(6, -w * 0.28, -0.6, 4, w * 0.66, h * 1.28, w * 0.68, 0xa5cc76);
     } else {
-      part(7, 0, h * 0.5, 0, w, h, w, style.wall, 0.4);
-      part(7, 0, h * 0.85, 0, w * 0.32, h * 0.32, w * 0.32, 0xfff7e8, 0.4);
+      part(9, 0, h * 0.5, 0, w, h, w, style.wall, 0.4);
+      part(10, 0, h * 0.5, 0, w, h, w, 0xfff7e8, 0.4);
       part(
-        7,
+        9,
         -w * 0.28,
         h * 0.29,
         3,
         w * 0.67,
         h * 0.58,
         w * 0.7,
-        0x698485,
+        0x91aaa5,
         0.15,
       );
-      part(6, 2, 0, 4, w * 1.04, h * 0.41, w * 0.94, 0x668f47);
+      part(6, 2, 0, 4, w * 1.04, h * 0.41, w * 0.94, 0x85b966);
     }
     return;
   }
@@ -214,14 +224,14 @@ export function scenery(put, o, hp, time, d) {
     part(3, 0, h * 0.27, 0, 0.72, h * 0.55, 0.72, 0x795139);
     for (let i = 0; i < 3; i++)
       part(
-        7,
-        0,
+        6,
+        Math.sin(i * 3 + x) * w * 0.13,
         h * (0.45 + 0.16 * i),
         0,
         w * (1.4 - 0.27 * i),
         h * 0.55,
         w * (1.4 - 0.27 * i),
-        [0x24594b, 0x357853, 0x68a14d][i],
+        [0x408467, 0x68a968, 0x99c977][i],
         i,
       );
     return;

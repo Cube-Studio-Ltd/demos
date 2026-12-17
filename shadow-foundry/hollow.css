@@ -964,3 +964,81 @@ meter::-webkit-meter-optimum-value {
     padding: 4px;
   }
 }
+
+#book.extended {
+  width: min(94vw, 800px);
+  max-height: 92dvh;
+}
+#tabs,
+#filters {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+#filters > * {
+  min-width: 0;
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  padding: 10px;
+  background: #221b30;
+  color: #fff;
+  font: inherit;
+}
+#searchSpell {
+  flex: 1;
+}
+#selection {
+  line-height: 1.45;
+  font-size: 14px;
+  color: #efdcc8;
+  padding: 8px 0 14px;
+}
+#selection strong {
+  font-size: 20px;
+  color: white;
+}
+#selection div {
+  font-size: 17px;
+  color: #ffdb88;
+  margin: 6px 0;
+}
+#selection span {
+  color: #dbcedf;
+}
+#equip {
+  float: right;
+  background: #ffe39d;
+  color: #291a25;
+}
+#spellGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 7px;
+  max-height: 36dvh;
+  overflow: auto;
+  clear: both;
+}
+#spellGrid button {
+  text-align: left;
+  border-radius: 7px;
+  border-left: 4px solid var(--ink);
+  font-size: 15px;
+  padding: 12px;
+  background: #ffffff0c;
+  color: white;
+}
+#spellGrid small {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: #dbcddd;
+  margin-bottom: 4px;
+}
+#spellGrid button:is(:hover, [aria-pressed="true"]) {
+  background: color-mix(in srgb, var(--ink) 25%, #211729);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+#tabs [aria-pressed="true"] {
+  color: #231528;
+  background: #ffdf9f;
+}

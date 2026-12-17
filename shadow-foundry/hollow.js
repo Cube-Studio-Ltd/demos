@@ -1,7 +1,23 @@
-import { Meadow, scenery } from "./meadow.mjs";
+import {
+  elements,
+  spells,
+  registry,
+  pattern,
+  contains,
+  enchant,
+  filterSpells,
+} from "./arsenal.mjs";
+import { eruption } from "./spectacle.mjs";
+import { Meadow, meadowId, scenery } from "./meadow.mjs?v=bloom";
 import { createCoach, comboCard } from "./coach.mjs";
-import { Weave, paths, riteFor, measure, safeMotion } from "./weave.mjs";
-import { drawWeave } from "./seals.mjs?v=hands";
+import {
+  Weave,
+  paths,
+  riteFor,
+  measure,
+  safeMotion,
+} from "./weave.mjs?v=bloom";
+import { drawWeave } from "./seals.mjs?v=bloom";
 import { payload, trajectory, pilotPose } from "./motion.mjs";
 import {
   fresh,
@@ -13,10 +29,10 @@ import {
   step,
   resolveKills,
   scoreOf,
-} from "./uprising.mjs?v=motion";
-import { renderer } from "./hollow-render.js?v=vale";
+} from "./uprising.mjs?v=bloom";
+import { renderer } from "./hollow-render.js?v=bloom";
 import { City, district, architecture } from "./hollow-world.mjs?v=reactions";
-import { Score } from "./hollow-audio.js?v=hands";
+import { Score } from "./hollow-audio.js?v=bloom";
 import {
   coreHeight,
   coreRadius,
@@ -388,6 +404,10 @@ function beginSeal() {
     b.onclick = () => chooseSeal(path);
     $("sealChoices").append(b);
   }
+  const more = document.createElement("button");
+  more.textContent = "100 spells · B";
+  more.onclick = () => openBook(true);
+  $("sealChoices").append(more);
   $("ritual").textContent = "Cancel · Esc";
 }
 function chooseSeal(path) {
@@ -412,7 +432,7 @@ function activate() {
   $("aura").dataset.tier = path.tier;
   visible("seal", true);
   visible("aura", true);
-  music.charge(path.tier, path.index);
+  music.charge(path.tier, path.index, path.pitch);
   music.tone(138, 570, 0.21, 0.27, "triangle");
 }
 function point() {
@@ -441,12 +461,29 @@ function readSeal(id, slots, aspect) {
     measure(slots[0], signs.sample?.pose, aspect),
     measure(slots[1], second.sample?.pose, aspect),
     now,
+    id,
   );
+  if (event === "element") {
+    coach.close();
+    visible("seal", true);
+    $("ritual").textContent = "Cancel · Esc";
+    $("seal").innerHTML =
+      "<strong>Choose an element</strong><br>" +
+      elements.map((e) => e.icon + " " + e.name).join(" · ");
+    music.tone(183, 600, 0.35, 0.24);
+    return true;
+  }
   if (!event) return false;
   if (event === "cancel") {
     cancelSeal();
     return true;
   }
+  if (
+    event === "start" &&
+    seal.phase === "channel" &&
+    equipped?.e === seal.rune
+  )
+    seal.path = equipped;
   if (event === "start" || event === "shift") activate();
   if (event === "lock") {
     seal.lock = { ...point() };
@@ -500,7 +537,7 @@ function updateWeave(now, dt) {
     lastHint = seal.hint;
     $("seal").innerHTML =
       "<strong>" +
-      seal.path.name +
+      (seal.phase === "channel" ? seal.path.element.name : seal.path.name) +
       "</strong> · " +
       lastHint +
       "<div id='forceMeter'><i></i></div>";
@@ -529,6 +566,7 @@ function summon(p, who) {
   music.hiss(path.flight * 0.72, 0.17, 1800);
 }
 function launch(p, who) {
+  if (registry.has(p.id)) p = { ...p, sealed: true };
   if (p.id === "punch-down" || (p.sealed && riteFor(p.id))) summon(p, who);
   else apply(p, who);
 }
@@ -606,7 +644,7 @@ $("course").onclick = () => {
 };
 $("strike").onclick = () => {
   if (destination && distanceTo(destination) <= 55 && city.hp(destination) > 0)
-    fire(ids[selected], {
+    fire(equipped?.id ?? ids[selected], {
       x: destination.x,
       z: destination.z,
       y: destination.body * 0.58,
@@ -669,6 +707,7 @@ const profiles = {
   "swipe-left": ["moon", 14, 3],
   "swipe-right": ["fan", 15, 3],
 };
+for (const s of spells) profiles[s.id] = s.profile;
 let lastRitual = null,
   focus = 0;
 function visible(id, yes) {
@@ -678,7 +717,9 @@ function feedback(text) {
   $("impact").textContent = text;
   lastTip = t + 1.15;
 }
+let equipped = null;
 function slots(i) {
+  equipped = null;
   selected = (i + ids.length) % ids.length;
   $("arts").textContent = arts.get(ids[selected]).name + " ▾";
 }
@@ -695,9 +736,95 @@ for (const sign of book) {
   };
   $("list").append(b);
 }
-$("arts").onclick = () => {
-  $("book").showModal();
-};
+
+let browsing = spells[0];
+for (const [i, school] of elements.entries())
+  $("school").add(new Option(school.name, i));
+function combo(s) {
+  return (
+    "🤘 Horns  →  " +
+    s.element.icon +
+    " " +
+    book.find((b) => b.id === s.element.pose).name +
+    "  →  " +
+    s.form.label
+  );
+}
+function previewSpell(s) {
+  browsing = s;
+  for (const b of $("spellGrid").children)
+    b.setAttribute("aria-pressed", String(b.dataset.id === s.id));
+  const sign = book.find((b) => b.id === s.element.pose);
+  $("selection").innerHTML =
+    '<button id="equip">Equip · Space</button><strong>' +
+    s.name +
+    "</strong> · " +
+    s.element.name +
+    " / " +
+    s.form.name +
+    "<div>" +
+    combo(s) +
+    "</div><span>Hold horns (index + pinky). " +
+    sign.hint +
+    " Aim, then finish with " +
+    s.form.label +
+    ".</span><br>" +
+    s.guide;
+  $("equip").onclick = () => {
+    cancelSeal();
+    coach.close();
+    equipped = s;
+    $("arts").textContent = s.name + " ▾";
+    $("book").close();
+    feedback(s.name + " · Hold Space");
+  };
+}
+function catalogue() {
+  const list = filterSpells($("searchSpell").value, Number($("school").value));
+  $("spellGrid").replaceChildren();
+  for (const s of list) {
+    const b = document.createElement("button");
+    b.dataset.id = s.id;
+    b.style.setProperty("--ink", "#" + s.color.toString(16).padStart(6, "0"));
+    b.innerHTML =
+      "<small>" +
+      String(s.index - 4).padStart(3, "0") +
+      " · " +
+      s.element.name +
+      " / " +
+      s.form.name +
+      "</small>" +
+      s.name;
+    b.onclick = () => previewSpell(s);
+    $("spellGrid").append(b);
+  }
+  if (list.length) previewSpell(list.includes(browsing) ? browsing : list[0]);
+  else
+    $("selection").textContent =
+      "No spells found. Try another element or a shorter search.";
+  $("spellGrid").scrollTop = 0;
+}
+function openBook(extended = false) {
+  if (!$("book").open) {
+    cancelSeal();
+    keys.clear();
+    $("book").showModal();
+  }
+  $("book").classList.toggle("extended", extended);
+  $("catalog").hidden = !extended;
+  $("essentials").hidden = extended;
+  $("basicTab").setAttribute("aria-pressed", String(!extended));
+  $("spellTab").setAttribute("aria-pressed", String(extended));
+  if (extended) {
+    catalogue();
+    $("searchSpell").focus();
+    $("searchSpell").select();
+  }
+  $("book").scrollTop = 0;
+}
+$("searchSpell").oninput = $("school").onchange = catalogue;
+$("spellTab").onclick = $("library").onclick = () => openBook(true);
+$("basicTab").onclick = $("arts").onclick = () => openBook();
 $("close").onclick = () => $("book").close();
 function cutaway(o) {
   if (screen !== "play") return o.body > 10 && Math.hypot(o.x, o.z) < 44;
@@ -745,7 +872,7 @@ function target() {
   };
 }
 function colorOf(id) {
-  return parseInt(arts.get(id).color.slice(1), 16);
+  return registry.get(id)?.color ?? parseInt(arts.get(id).color.slice(1), 16);
 }
 function shards(x, y, z, n, col, power) {
   for (let i = 0; i < n; i++) {
@@ -774,6 +901,7 @@ function showCast(p, origin) {
   if (Math.hypot(p.x - player.x, p.z - player.z) > 110) return;
   const rite = p.sealed ? riteFor(p.id) : null,
     tier = rite?.tier || 0;
+  const spell = registry.get(p.id);
   const [shape, r] = profiles[p.id],
     col = rite?.color ?? colorOf(p.id),
     big = !!p.combo || p.sealed;
@@ -781,6 +909,11 @@ function showCast(p, origin) {
     ...p,
     ox: origin.x,
     oz: origin.z,
+    spell,
+    spectacular: !!rite,
+    zones: spell
+      ? pattern(spell, origin, p, limit(p.radius || r, 4, 65))
+      : null,
     shape,
     r: tier
       ? r * (1 + tier * 0.18 + (p.motion?.power || 0) * 0.52)
@@ -796,12 +929,24 @@ function showCast(p, origin) {
   camera.shake = Math.max(camera.shake, reduced ? 0 : big ? 0.72 : 0.3);
   heat = Math.min(1, heat + 0.2);
   music.blast(
-    arts.get(p.id).pitch,
+    spell?.pitch ?? arts.get(p.id).pitch,
     big,
     ["slam", "mine", "lift", "ram"].includes(shape),
   );
   if (rite) {
     music.detonate(tier);
+    if (spell) {
+      const root = spell.pitch;
+      for (let j = 0; j < 3; j++)
+        music.tone(
+          root * (1 + j * 0.5),
+          root * (0.37 + spell.e * 0.075),
+          0.56 + j * 0.14,
+          0.19,
+          spell.e % 2 ? "sine" : "triangle",
+          0.05 + j * (0.045 + spell.f * 0.008),
+        );
+    }
     if (!reduced)
       $("shock").animate(
         [
@@ -811,7 +956,7 @@ function showCast(p, origin) {
         ],
         220 + tier * 90,
       );
-    if (tier === 3) {
+    if (tier === 3 && !spell) {
       for (let j = 0; j < 8; j++) {
         const a = (tau * j) / 8,
           d = 11 + (j % 2) * 7;
@@ -829,7 +974,7 @@ function showCast(p, origin) {
       }
     }
   }
-  feedback(p.combo || rite?.name || arts.get(p.id).name);
+  feedback(p.combo || rite?.name || spell?.name || arts.get(p.id).name);
 }
 function ruin(o, coreSound = true) {
   if (o.kind === "grass") return;
@@ -868,7 +1013,7 @@ function ruin(o, coreSound = true) {
 function validatePoint(p, origin) {
   return (
     p &&
-    arts.has(p.id) &&
+    (arts.has(p.id) || registry.has(p.id)) &&
     [p.x, p.y, p.z].every(Number.isFinite) &&
     Math.hypot(p.x - origin.x, p.z - origin.z) < 91 &&
     Math.abs(p.y) < 100
@@ -913,7 +1058,18 @@ function apply(p, who, landed = false) {
       Math.round([0, 7, 13, 22][tier] * (0.5 + 0.5 * p.motion.power)) +
       (combo ? 3 : 0) +
       (focus > t ? 1 : 0);
-  const targets = city.targets(p.x, p.z, radius);
+  const spell = registry.get(p.id),
+    zones = spell ? pattern(spell, origin, p, radius) : null;
+  p.radius = radius;
+  const targets = zones
+    ? [
+        ...new Map(
+          zones
+            .flatMap((q) => city.targets(q.x, q.z, q.r))
+            .map((o) => [o.id, o]),
+        ).values(),
+      ]
+    : city.targets(p.x, p.z, radius);
   let hits = targets;
   if (
     ["beam", "brand", "thread", "lift", "feather"].includes(shape) &&
@@ -922,8 +1078,14 @@ function apply(p, who, landed = false) {
   )
     hits = targets.slice(0, shape === "beam" ? 2 : 1);
   if (shape === "stars" && !combo) hits = targets.slice(0, 3);
+  if (spell?.f === 8)
+    for (const u of run.units) {
+      if (!u.boss && !u.guard && contains(zones, u, u.size))
+        u.rootUntil = run.time + 2.4;
+    }
   if (shape === "well") run.hp = Math.min(100, run.hp + 5);
-  if (["halo", "heart", "cage"].includes(shape)) run.ward = run.time + 2;
+  if (!spell && ["halo", "heart", "cage"].includes(shape))
+    run.ward = run.time + 2;
   if (shape === "hour") run.freeze = run.time + (tier ? 4 : 2);
   if (tier === 3)
     run.bolts = run.bolts.filter(
@@ -937,7 +1099,7 @@ function apply(p, who, landed = false) {
   const changes = [];
   for (const o of hits) {
     if (reacting.has(o.id) || lifts.has(o.id)) continue;
-    const v = Math.max(0, city.hp(o) - power);
+    const v = Math.max(0, city.hp(o) - power - (spell?.e === 5 ? 10 : 0));
     city.damage.set(o.id, v);
     changes.push([o.id, v]);
     if (!v) {
@@ -945,16 +1107,18 @@ function apply(p, who, landed = false) {
       ruin(o);
     } else shards(o.x, o.body * 0.6, o.z, 5, o.style.trim, 5);
   }
+  const affected = [];
   for (const e of run.units) {
     const d = Math.hypot(e.x - p.x, e.z - p.z);
-    if (d > radius) continue;
+    if (zones ? !contains(zones, e, e.size) : d > radius) continue;
     if (e.guard) {
       if (e.boss) continue;
-      if (combo || tier === 3) {
+      if (combo || tier === 3 || spell?.e === 5) {
         e.guard = false;
         burstFx("block", e, 5);
       } else continue;
     }
+    affected.push(e);
     if (p.sealed && shape === "arc") burstFx("arc", e, 3, p);
     e.hitAt = run.time;
     e.hp -= e.boss ? Math.max(1, Math.floor(power * 0.5)) : power;
@@ -964,11 +1128,14 @@ function apply(p, who, landed = false) {
       e.z += (e.z - p.z) * f;
     }
   }
+  if (spell)
+    enchant(spell, run, p, affected, (u, from) => burstFx("arc", u, 4, from));
   resolveKills(run, burstFx);
   showCast(p, origin);
   if (role === "host") pair.send?.({ k: "event", p, who, changes, ruins });
 }
-function fire(id = ids[selected], point, sealed = false) {
+function fire(id = equipped?.id ?? ids[selected], point, sealed = false) {
+  if (registry.has(id)) sealed = true;
   if (seal.mode) return;
   if (
     screen !== "play" ||
@@ -1275,7 +1442,7 @@ const pair = new Pair(
       (m.k === "blocks" ||
         (m.k === "event" &&
           m.p &&
-          arts.has(m.p.id) &&
+          (arts.has(m.p.id) || registry.has(m.p.id)) &&
           [m.p.x, m.p.y, m.p.z].every(Number.isFinite))) &&
       Array.isArray(m.changes)
     ) {
@@ -1283,8 +1450,14 @@ const pair = new Pair(
         showCast(m.p, m.who === "guest" ? player : mate);
       for (const [id, v] of m.changes) {
         if (typeof id !== "string" || !Number.isInteger(v)) continue;
-        const [a, b, i] = id.split(",").map(Number);
-        if (![a, b, i].every(Number.isInteger) || i < 0 || i > 3) continue;
+        const coords = meadow ? meadowId(id) : id.split(",").map(Number);
+        if (!coords) continue;
+        const [a, b, i] = coords;
+        if (
+          !meadow &&
+          (![a, b, i].every(Number.isSafeInteger) || i < 0 || i > 3)
+        )
+          continue;
         if (Math.abs(a - city.cx) <= 4 && Math.abs(b - city.cz) <= 4) {
           const o = city.tile(a, b).objects[i];
           if (o && !v && city.hp(o) > 0) ruin(o);
@@ -1372,6 +1545,8 @@ function listen(token) {
       );
       if (/^(grab|catch|throw|crush)$/.test(words))
         grasp(words === "catch" ? "grab" : words);
+      else if (spells.some((s) => s.name.toLowerCase() === words))
+        fire(spells.find((s) => s.name.toLowerCase() === words).id);
       else if (sign) fire(sign.id);
       else if (/^(cast|blast|fire)$/.test(words)) fire();
     }
@@ -1569,7 +1744,12 @@ window.addEventListener("keydown", (e) => {
     if (["KeyZ", "KeyX", "KeyQ", "KeyR"].includes(e.code)) return;
   }
   keys.add(e.code);
-  if (e.code === "Space" && !e.repeat) fire();
+  if (e.code === "Space" && !e.repeat) {
+    if (equipped) {
+      chooseSeal(equipped);
+      seal.keyAt = performance.now();
+    } else fire();
+  }
   if (e.repeat) return;
   if (e.code === "KeyZ") toggleGrip();
   if (e.code === "KeyX") grasp("crush");
@@ -1578,8 +1758,9 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyF") setFlight(!flying);
   if (e.code === "KeyQ") fire("punch-up");
   if (e.code === "KeyR") fire("punch-down");
-  if (e.code === "Escape" && role === "") $("book").showModal();
-  if (e.code === "KeyG") $("book").showModal();
+  if (e.code === "Escape" && role === "") openBook();
+  if (e.code === "KeyG") openBook();
+  if (e.code === "KeyB") openBook(true);
 });
 window.addEventListener("keyup", (e) => {
   keys.delete(e.code);
@@ -2020,6 +2201,7 @@ function guideText(h, boss, free) {
     );
   if (run.units.some((u) => u.guard))
     return "Armored hunter · Throw a roof or missile to break its shield";
+  if (equipped) return combo(equipped) + " · Hold Space, aim & release";
   if (meadow) return "N · Magic    F · Fly    WASD · Move    Right drag · Turn";
   if (free) return "Explore the skyline · Point or press P to mark a landmark";
   if (!run.kills)
@@ -2157,7 +2339,30 @@ function drawHunt(put) {
     const hit = Math.max(0, 1 - (run.time - (u.hitAt ?? -10)) / 0.24);
     const pose = reduced ? 1 : 1 - 0.27 * windup + 0.34 * recoil - 0.31 * hit;
     const { x, y, z, size: s } = u,
-      c = run.freeze > run.time ? 0x85fcff : u.shot < 0.8 ? 0xffefac : 0xff4160;
+      c =
+        run.freeze > run.time || u.iceUntil > run.time
+          ? 0x85fcff
+          : u.shot < 0.8
+            ? 0xffefac
+            : 0xff4160;
+    if (u.iceUntil > run.time || u.rootUntil > run.time) {
+      for (let j = 0; j < 6; j++) {
+        const a = (j * tau) / 6;
+        put(
+          1,
+          x + Math.cos(a) * s,
+          y - s,
+          z + Math.sin(a) * s,
+          s * 0.6,
+          s * 2.6,
+          s * 0.6,
+          u.iceUntil > run.time ? 0x98eaff : 0x6dff80,
+          1,
+          0,
+          t,
+        );
+      }
+    }
     if (u.boss) keeper(put, u, pose);
     else
       put(
@@ -3054,7 +3259,10 @@ function draw(put) {
   avatar(put, player, 0x98fff0);
   if (role) avatar(put, mate, 0xffb459);
   if (screen === "play") drawHunt(put);
-  for (const b of blasts) magic(put, b);
+  for (const b of blasts) {
+    magic(put, b);
+    if (b.spectacular) eruption(put, line, b, t, reduced);
+  }
   for (const d of debris) {
     const size = d.s * Math.min(1, d.life * 4);
     put(

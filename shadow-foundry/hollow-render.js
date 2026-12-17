@@ -1,4 +1,4 @@
-import { grassMesh } from "./meadow.mjs";
+import { grassMesh } from "./meadow.mjs?v=bloom";
 export async function renderer(canvas, lost) {
   const T = globalThis.THREE,
     adapter = await navigator.gpu?.requestAdapter();
@@ -10,7 +10,7 @@ export async function renderer(canvas, lost) {
   device.lost.then(lost);
   const context = canvas.getContext("webgpu"),
     format = navigator.gpu.getPreferredCanvasFormat();
-  const res = await fetch("hollow.wgsl?v=vale");
+  const res = await fetch("hollow.wgsl?v=bloom");
   if (!res.ok) throw Error("Could not load the sky.");
   const module = device.createShaderModule({ code: await res.text() });
   const errors = (await module.getCompilationInfo()).messages.filter(
@@ -84,12 +84,34 @@ export async function renderer(canvas, lost) {
     new T.CylinderGeometry(0.5, 0.5, 1, 10),
     new T.TorusGeometry(0.5, 0.035, 4, 40),
     grassMesh(T),
-    new T.IcosahedronGeometry(0.5, 1),
+    new T.SphereGeometry(0.5, 16, 10),
     new T.ConeGeometry(0.5, 1, 8),
     new T.ExtrudeGeometry(roof, { depth: 1, bevelEnabled: false }).translate(
       0,
       0,
       -0.5,
+    ),
+    new T.LatheGeometry(
+      [
+        [0.5, -0.5],
+        [0.36, -0.2],
+        [0.23, 0.12],
+        [0.14, 0.35],
+        [0.083, 0.46],
+        [0.045, 0.49],
+        [0, 0.5],
+      ].map(([x, y]) => new T.Vector2(x, y)),
+      20,
+    ),
+    new T.LatheGeometry(
+      [
+        [0.205, 0.2],
+        [0.15, 0.35],
+        [0.091, 0.46],
+        [0.053, 0.495],
+        [0, 0.51],
+      ].map(([x, y]) => new T.Vector2(x, y)),
+      20,
     ),
   ];
   const buffers = geometries.map((g) => {
@@ -145,6 +167,16 @@ export async function renderer(canvas, lost) {
     plane = new T.Plane(new T.Vector3(0, 1, 0), -0.4);
   const palette = new Map(),
     bins = Array.from({ length: geometries.length }, () => []);
+  const post = await device.createRenderPipelineAsync({
+    layout: "auto",
+    vertex: { module, entryPoint: "skyV" },
+    fragment: { module, entryPoint: "bloomF", targets: [{ format }] },
+  });
+  const sampler = device.createSampler({
+    minFilter: "linear",
+    magFilter: "linear",
+  });
+  let scene, postGroup;
   let depth,
     w = 0,
     h = 0;
@@ -184,6 +216,21 @@ export async function renderer(canvas, lost) {
       h = canvas.height = nh;
       context.configure({ device, format, alphaMode: "opaque" });
       depth?.destroy();
+      scene?.destroy();
+      scene = device.createTexture({
+        size: [w, h],
+        format,
+        usage:
+          GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      postGroup = device.createBindGroup({
+        layout: post.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uniform } },
+          { binding: 2, resource: scene.createView() },
+          { binding: 3, resource: sampler },
+        ],
+      });
       depth = device.createTexture({
         size: [w, h],
         format: "depth24plus",
@@ -252,7 +299,7 @@ export async function renderer(canvas, lost) {
       pass = enc.beginRenderPass({
         colorAttachments: [
           {
-            view: context.getCurrentTexture().createView(),
+            view: scene.createView(),
             clearValue: { r: 0, g: 0, b: 0, a: 1 },
             loadOp: "clear",
             storeOp: "store",
@@ -277,6 +324,19 @@ export async function renderer(canvas, lost) {
       }
     });
     pass.end();
+    const fx = enc.beginRenderPass({
+      colorAttachments: [
+        {
+          view: context.getCurrentTexture().createView(),
+          loadOp: "clear",
+          storeOp: "store",
+        },
+      ],
+    });
+    fx.setPipeline(post);
+    fx.setBindGroup(0, postGroup);
+    fx.draw(3);
+    fx.end();
     device.queue.submit([enc.finish()]);
   }
   function sight(u, v, objects) {

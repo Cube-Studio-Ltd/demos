@@ -2,6 +2,8 @@
 
 Buka `/shadow-foundry/` di Chrome atau Edge dengan WebGPU. Dari root repo, jalankan `python -m http.server 8747 --bind 127.0.0.1` lalu buka `http://127.0.0.1:8747/shadow-foundry/`. Hosting publik perlu HTTPS. Jalankan tes dengan `node --test shadow-foundry/tests/*.test.mjs`.
 
+**B → 100 spells** membuka katalog 10 elemen × 10 bentuk serangan. Cari nama atau efek, pilih jurus, lalu tekan **Equip**. Tahan Space sambil membidik dengan mouse, lalu lepas. Untuk kamera, tahan 🤘 sekitar 0,4 detik, tunjukkan pose elemen sampai namanya muncul, bidik, lalu lakukan gestur terakhir. Contohnya, 🤘 → ✌ → dua telapak terbuka menghasilkan Cosmic Bloom. Pisahkan kedua tangan agar keduanya terbaca. Esc membatalkan jurus. Efek seperti beku, tarikan, dan pemulihan saat mengenai musuh bisa dicoba di Battle.
+
 Pada kunjungan pertama, **Play solo** membuka latihan di Sunwind Meadow. **Show me** memperagakan jurus tanpa merusak arena. Ikuti gambar langkah demi langkah, lalu pilih **Start battle** untuk masuk ke empat ronde kota. **Learn the moves** membuka ulang latihan.
 
 **Sandbox** langsung membuka padang rumput tanpa musuh. Untuk bermain berdua, pilih **Team up → Meadow sandbox → Create room**. Teman bisa masuk lewat kode atau tautan. Serangan merusak rumah, pohon, kincir, bukit, gunung dan petak rumput. Host bisa memulihkan seluruh arena lewat **Rebuild**.

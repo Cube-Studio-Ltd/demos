@@ -249,15 +249,17 @@ export function step(s, dt, pilots, world) {
       u.shot = 0.45;
       world.fx("renew", u, 8);
     }
-    if (s.freeze > s.time) continue;
+    if (s.freeze > s.time || u.iceUntil > s.time) continue;
     const p = pilots[u.who],
       d = dist(u, p) || 0.1,
       dx = (p.x - u.x) / d,
       dz = (p.z - u.z) / d;
     const closing = Math.min(55, Math.max(-5, (d - (u.boss ? 24 : 15)) * 0.8)),
       orbit = Math.sin(s.time * 0.85 + u.id) * 3;
-    u.x += (dx * closing + dz * orbit) * dt;
-    u.z += (dz * closing - dx * orbit) * dt;
+    if (!(u.rootUntil > s.time)) {
+      u.x += (dx * closing + dz * orbit) * dt;
+      u.z += (dz * closing - dx * orbit) * dt;
+    }
     u.y +=
       (p.y + (u.boss ? 12 : 7) + Math.sin(s.time * 2 + u.id) * 1.5 - u.y) *
       dt *
