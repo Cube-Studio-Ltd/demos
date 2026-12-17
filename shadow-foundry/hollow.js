@@ -8,7 +8,7 @@ import {
   step,
   resolveKills,
   scoreOf,
-} from "./uprising.mjs";
+} from "./uprising.mjs?v=keeper";
 import { renderer } from "./hollow-render.js?v=uprising";
 import { City, district, architecture } from "./hollow-world.mjs?v=reactions";
 import { Score } from "./hollow-audio.js?v=reactions";
@@ -255,7 +255,10 @@ function emitBreak(o, stage, objects, who = null, focus = null, preview = []) {
   }
   if (stage !== "prime") {
     for (const hunter of run.units) {
-      if (items.some((b) => dist(b, hunter) < 19))
+      if (
+        !(hunter.boss && hunter.guard) &&
+        items.some((b) => dist(b, hunter) < 19)
+      )
         hunter.hp -= hunter.boss ? 38 : 30;
     }
     resolveKills(run, burstFx);
@@ -656,6 +659,7 @@ function apply(p, who, alreadyShown = false) {
     const d = Math.hypot(e.x - p.x, e.z - p.z);
     if (d > radius) continue;
     if (e.guard) {
+      if (e.boss) continue;
       if (combo) {
         e.guard = false;
         burstFx("block", e, 5);
@@ -1284,6 +1288,11 @@ function burstFx(kind, p, r, from) {
       launch: 0xff6a3a,
       blast: 0xffb856,
     }[kind] || 0x80ffe2;
+  if (kind === "renew") {
+    feedback("The second seal");
+    music.fracture("prime");
+    return;
+  }
   if (kind === "warning") {
     music.tone(312, 310, 0.95, 0.26, "triangle");
     music.tone(462, 464, 0.98, 0.2, "sine", 0.23);
@@ -1502,6 +1511,8 @@ function huntHUD() {
 function guideText(h, boss, free) {
   if (run.strikes.some((s) => distanceTo(s) < s.r))
     return "Dash out · E or swipe! The blast hurts hunters too";
+  if (h?.kind === "missile" && boss?.guard)
+    return "Aim at the Bell Keeper and throw to break the seal";
   if (h)
     return (
       h.kind.toUpperCase() +
@@ -1515,7 +1526,9 @@ function guideText(h, boss, free) {
     return (
       "Bell Keeper · " +
       boss.hp +
-      " HP · Catch its missiles and throw them back"
+      (boss.guard
+        ? " HP · Return a missile to break the seal"
+        : " HP · Exposed! Throw everything you can")
     );
   if (run.units.some((u) => u.guard))
     return "Armored hunter · Throw a roof or missile to break its shield";
@@ -1547,7 +1560,7 @@ function markers() {
       : u.target
         ? "CATCH"
         : u.boss
-          ? "BELL KEEPER " + u.hp
+          ? (u.guard ? "SEALED" : "EXPOSED") + " · " + u.hp
           : u.guard
             ? "ARMORED"
             : u.shot < 0.8

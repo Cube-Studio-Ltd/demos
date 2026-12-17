@@ -98,6 +98,7 @@ export function impact(s, who, p, power, world, r = 10) {
   const nearby = s.units.slice().sort((a, b) => dist(a, p) - dist(b, p));
   for (const u of nearby) {
     const d = dist(p, u);
+    if (u.boss && u.guard && p.kind !== "missile") continue;
     if (d < r + u.size) {
       if (u.guard) {
         u.guard = false;
@@ -112,8 +113,11 @@ export function impact(s, who, p, power, world, r = 10) {
   }
   if (traits.includes("storm")) {
     const chain =
-      nearby.find((u) => u.hp > 0 && dist(u, p) > r && dist(u, p) < 55) ||
-      nearby.find((u) => u.hp > 0 && dist(u, p) < 55);
+      nearby.find(
+        (u) =>
+          !(u.boss && u.guard) && u.hp > 0 && dist(u, p) > r && dist(u, p) < 55,
+      ) ||
+      nearby.find((u) => !(u.boss && u.guard) && u.hp > 0 && dist(u, p) < 55);
     if (chain) {
       chain.hp -= Math.ceil(power * 0.75);
       world.fx("arc", chain, 4, p);
@@ -242,6 +246,12 @@ export function step(s, dt, pilots, world) {
     s.spawn = s.clock + (s.wave === 0 ? 3.5 : 1.9 - s.wave * 0.32);
   }
   for (const u of s.units) {
+    if (u.boss && !u.second && u.hp <= u.max * 0.5) {
+      u.second = true;
+      u.guard = true;
+      u.shot = 0.45;
+      world.fx("renew", u, 8);
+    }
     if (s.freeze > s.time) continue;
     const p = pilots[u.who],
       d = dist(u, p) || 0.1,
@@ -258,7 +268,7 @@ export function step(s, dt, pilots, world) {
     u.shot -= dt;
     if (u.shot <= 0) {
       const enraged = u.boss && u.hp < u.max * 0.5;
-      if (enraged) u.guard = true;
+
       u.shot = u.boss ? (enraged ? 1.4 : 2.3) : u.heavy ? 3.2 : 4.7;
       for (const target of u.boss && duo ? ["host", "guest"] : [u.who]) {
         s.bolts.push({
@@ -299,7 +309,7 @@ export function step(s, dt, pilots, world) {
       world.fx("hurt", p, 4);
     }
     for (const u of s.units)
-      if (dist(mark, u) <= mark.r) {
+      if (dist(mark, u) <= mark.r && !(u.boss && u.guard)) {
         u.hp -= 25;
         u.guard = false;
       }

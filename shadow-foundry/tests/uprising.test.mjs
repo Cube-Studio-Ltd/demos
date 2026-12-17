@@ -85,3 +85,25 @@ test("escaping a marked column lets the blast hit hunters instead", () => {
   assert.equal(s.hp, 100);
   assert.equal(s.strikes.length, 0);
 });
+
+test("the Bell Keeper deflects stones until a returned missile opens the seal", () => {
+  const s = fresh();
+  s.wave = 3;
+  advance(s, 0.1);
+  const boss = s.units[0];
+  s.builds.host = ["storm", "gravity"];
+  manipulate(s, "host", "grab", aim, p, world);
+  manipulate(s, "host", "throw", { ...boss }, p, world);
+  advance(s, 1);
+  assert.equal(boss.hp, boss.max);
+  assert.ok(boss.guard);
+  s.bolts.push({ x: 2, y: 3, z: 0, target: "host", power: 10, age: 0 });
+  manipulate(s, "host", "grab", p, p, world);
+  manipulate(s, "host", "throw", { ...boss }, p, world);
+  advance(s, 1);
+  assert.ok(boss.hp < boss.max);
+  assert.equal(boss.guard, false);
+  boss.hp = boss.max * 0.45;
+  advance(s, 0.1);
+  assert.equal(boss.guard, true);
+});
