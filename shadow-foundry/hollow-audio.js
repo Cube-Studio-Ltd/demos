@@ -12,6 +12,71 @@ export class Score {
     }
     this.ctx.resume().catch(() => {});
   }
+  charge(tier, seed) {
+    this.silence();
+    if (!this.ctx) return;
+    const c = this.ctx,
+      now = c.currentTime,
+      gain = c.createGain(),
+      filter = c.createBiquadFilter();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.105, now + 0.25);
+    gain.gain.linearRampToValueAtTime(0.16, now + 1.4);
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(140, now);
+    filter.frequency.exponentialRampToValueAtTime(1400 + tier * 700, now + 1.5);
+    filter.connect(gain);
+    gain.connect(this.master);
+    const nodes = [];
+    const root = [55, 65.41, 73.42, 82.41][seed % 4];
+    for (const mult of [1, 2.013, 3, 6.02].slice(0, tier + 1)) {
+      const o = c.createOscillator();
+      o.type = mult === 1 ? "sine" : "triangle";
+      o.frequency.setValueAtTime(root * mult * 0.58, now);
+      o.frequency.exponentialRampToValueAtTime(root * mult, now + 1.24);
+      o.connect(filter);
+      o.start();
+      nodes.push(o);
+    }
+    const pulse = c.createOscillator(),
+      depth = c.createGain();
+    depth.gain.value = 0.046;
+    pulse.frequency.setValueAtTime(2, now);
+    pulse.frequency.linearRampToValueAtTime(5 + tier * 2, now + 1.65);
+    pulse.connect(depth);
+    depth.connect(gain.gain);
+    pulse.start();
+    nodes.push(pulse);
+    this.endCharge = () => {
+      const at = c.currentTime;
+      gain.gain.cancelScheduledValues(at);
+      gain.gain.setTargetAtTime(0, at, 0.023);
+      depth.gain.setTargetAtTime(0, at, 0.023);
+      for (const o of nodes) o.stop(at + 0.14);
+      pulse.onended = () => {
+        gain.disconnect();
+        filter.disconnect();
+        depth.disconnect();
+      };
+    };
+  }
+  silence() {
+    this.endCharge?.();
+    this.endCharge = null;
+  }
+  detonate(rank) {
+    this.hiss(0.14, 0.34, 6800);
+    this.tone(1060, 53, 0.13, 0.32, "triangle");
+    if (rank < 2) return;
+    this.tone(94, 28, 1.45, 0.86, "sine", 0.085);
+    for (let j = 0; j < rank; j++)
+      this.tone(260 + j * 70, 34, 0.38, 0.29, "triangle", 0.14 + j * 0.097);
+    if (rank === 3) {
+      this.tone(48, 23, 2.4, 0.78, "sine", 0.38);
+      this.tone(1280, 167, 1.86, 0.14, "triangle", 0.28);
+      this.hiss(1.65, 0.32, 1150);
+    }
+  }
   toggle() {
     this.start();
     this.muted = !this.muted;

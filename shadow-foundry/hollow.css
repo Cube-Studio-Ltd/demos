@@ -664,3 +664,73 @@ meter::-webkit-meter-optimum-value {
 #hud:has(#seal:not([hidden])) #cursor:after {
   inset: 18px;
 }
+
+#recipes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+  gap: 6px;
+  margin: 14px 0;
+  font-size: 12px;
+}
+#recipes div {
+  border-left: 2px solid #d29159;
+  background: #ffffff0b;
+  padding: 6px 10px;
+}
+#recipes b {
+  display: block;
+  color: #ffd792;
+  font-size: 14px;
+}
+#recipes div:nth-last-child(-n + 3) {
+  border-color: #c98fff;
+  background: #8941d025;
+}
+#sealChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  width: min(66vw, 490px);
+  max-height: 35vh;
+  overflow: auto;
+  pointer-events: auto;
+}
+#sealChoices button {
+  font-size: 12px;
+  text-align: left;
+}
+#aura,
+#shock {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#shock {
+  background: radial-gradient(ellipse, #fffbe4, #ff9b74);
+  opacity: 0;
+}
+#aura {
+  background: radial-gradient(
+    ellipse,
+    transparent 46%,
+    #11042088 78%,
+    var(--tint) 125%
+  );
+  animation: inhale 1.2s ease-out both;
+}
+#aura[data-tier="3"] {
+  box-shadow: inset 0 0 9vh color-mix(in srgb, var(--tint) 55%, transparent);
+}
+@keyframes inhale {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #aura {
+    animation: none;
+    opacity: 0.55;
+  }
+}

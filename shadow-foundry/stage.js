@@ -300,6 +300,7 @@ export class Wings {
     preview = () => {},
     cameraReady = () => {},
     existingStream = null,
+    twin = false,
   ) {
     this.stop();
     const token = this.token;
@@ -322,7 +323,7 @@ export class Wings {
     const model = await HandLandmarker.createFromOptions(files, {
       baseOptions: { modelAssetPath: "./lib/hand.task" },
       runningMode: "VIDEO",
-      numHands: shared ? 2 : 1,
+      numHands: shared || twin ? 2 : 1,
     });
     if (token !== this.token) {
       model.close();
@@ -334,7 +335,11 @@ export class Wings {
       if (video.readyState < 2) return;
       const hands = model.detectForVideo(video, performance.now()).landmarks;
       const slots = [null, null];
-      for (const hand of hands) {
+      if(twin){
+        // Keep both hands even when they occupy the same half of the frame.
+        hands.sort((a,b)=>b[9].x-a[9].x);
+        hands.forEach((hand,i)=>slots[i]=hand);
+      } else for (const hand of hands) {
         const slot = shared && 1 - hand[9].x >= 0.5 ? 1 : 0;
         slots[slot] = hand;
       }
