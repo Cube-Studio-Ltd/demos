@@ -1,3 +1,4 @@
+import { payload, trajectory, pilotPose } from "./motion.mjs";
 import {
   fresh,
   choose,
@@ -8,7 +9,7 @@ import {
   step,
   resolveKills,
   scoreOf,
-} from "./uprising.mjs?v=keeper";
+} from "./uprising.mjs?v=motion";
 import { renderer } from "./hollow-render.js?v=uprising";
 import { City, district, architecture } from "./hollow-world.mjs?v=reactions";
 import { Score } from "./hollow-audio.js?v=reactions";
@@ -34,8 +35,8 @@ const world = $("world"),
   signs = new HandSigns();
 const aim = { u: 0.5, v: 0.52 },
   camera = { x: 0, z: 0, yaw: 0.48, zoom: 27, shake: 0 },
-  player = { x: 0, z: 0 },
-  mate = { x: 0, z: 0 };
+  player = { x: 0, y: 0, z: 0 },
+  mate = { x: 0, y: 0, z: 0 };
 const ceiling = 125,
   burstSpeed = 128,
   burstDuration = 0.29;
@@ -549,6 +550,7 @@ function shards(x, y, z, n, col, power) {
   if (debris.length > 780) debris.splice(0, debris.length - 780);
 }
 function showCast(p, origin) {
+  origin.releaseAt = t;
   if (Math.hypot(p.x - player.x, p.z - player.z) > 110) return;
   const [shape, r] = profiles[p.id],
     col = colorOf(p.id),
@@ -665,6 +667,7 @@ function apply(p, who, alreadyShown = false) {
         burstFx("block", e, 5);
       } else continue;
     }
+    e.hitAt = run.time;
     e.hp -= e.boss ? Math.max(1, Math.floor(power * 0.5)) : power;
     if (shape === "push" || shape === "tide") {
       const f = (shape === "push" ? 4 : -4) / Math.max(1, d);
@@ -696,6 +699,8 @@ function fire(id = ids[selected], point) {
 function resetCity() {
   lifts.clear();
   reacting.clear();
+  contacts = [];
+  pendingFx = [];
   charges.clear();
   arrivals = [];
   aftershocks = [];
@@ -721,6 +726,11 @@ function rebuild() {
 }
 $("rebuild").onclick = rebuild;
 function start(side = "") {
+  for (const body of [player, mate]) {
+    body.motion = null;
+    delete body.grabAt;
+    delete body.releaseAt;
+  }
   run = fresh();
   shown = "";
   role = side;
@@ -1269,15 +1279,26 @@ function snapshot() {
     lastSnapshot = t;
   }
 }
+let contacts = [],
+  pendingFx = [];
+const squeezeTime = 0.115;
 function burstFx(kind, p, r, from) {
   if (role === "host")
     pair.send?.({
       k: "fx",
       kind,
-      p: { x: p.x, y: p.y, z: p.z, kind: p.kind },
+      p: { x: p.x, y: p.y, z: p.z, kind: p.kind, pilot: p.pilot, col: p.col },
       r,
       from,
     });
+  // Keep scoring immediate. Sync the pop and sound to the end of the squeeze on each peer.
+  if (p.pilot && ["blast", "gravity", "kill"].includes(kind)) {
+    pendingFx.push({ at: t + squeezeTime, kind, p: { ...p }, r, from });
+    return;
+  }
+  playBurst(kind, p, r, from);
+}
+function playBurst(kind, p, r, from) {
   if (distanceTo(p) > 120) return;
   const col =
     {
@@ -1288,6 +1309,29 @@ function burstFx(kind, p, r, from) {
       launch: 0xff6a3a,
       blast: 0xffb856,
     }[kind] || 0x80ffe2;
+  if (p.pilot) {
+    const body = p.pilot === me() ? player : mate;
+    if (kind === "grab") body.grabAt = t;
+    if (kind === "throw" || kind === "compress") body.releaseAt = t;
+  }
+  if (["compress", "blast", "gravity", "hurt", "block"].includes(kind)) {
+    contacts.push({
+      kind,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      material: p.kind,
+      col: p.col,
+      at: t,
+      r,
+      color: col,
+    });
+    if (contacts.length > 20) contacts.shift();
+    if (kind === "compress") {
+      music.tone(715, 95, 0.12, 0.26, "triangle");
+      return;
+    }
+  }
   if (kind === "renew") {
     feedback("The second seal");
     music.fracture("prime");
@@ -1598,10 +1642,45 @@ function drawHunt(put) {
       );
   }
   for (const u of run.units) {
+    const windup = Math.max(0, 1 - u.shot / 0.58) ** 2;
+    const recoil = Math.max(0, 1 - (run.time - (u.firedAt ?? -10)) / 0.28);
+    const hit = Math.max(0, 1 - (run.time - (u.hitAt ?? -10)) / 0.24);
+    const pose = reduced ? 1 : 1 - 0.27 * windup + 0.34 * recoil - 0.31 * hit;
     const { x, y, z, size: s } = u,
       c = run.freeze > run.time ? 0x85fcff : u.shot < 0.8 ? 0xffefac : 0xff4160;
-    if (u.boss) keeper(put, u);
-    else put(2, x, y, z, 2 * s, 2.4 * s, 2 * s, 0x241531, 0, 0, t);
+    if (u.boss) keeper(put, u, pose);
+    else
+      put(
+        2,
+        x,
+        y,
+        z,
+        (2 * s) / Math.sqrt(pose),
+        2.4 * s * pose,
+        (2 * s) / Math.sqrt(pose),
+        hit > 0.55 ? 0xffddbc : 0x241531,
+        hit * 0.8,
+        0,
+        t,
+      );
+    if (windup > 0) {
+      const diameter = s * (4.3 - windup * 3.3);
+      put(4, x, y, z, diameter, diameter, 1, 0xffcc69, 1, Math.PI / 2, t);
+      for (let i = 0; i < 5; i++) {
+        const angle = (i * tau) / 5 + t * 3;
+        put(
+          2,
+          x + Math.sin(angle) * diameter,
+          y + s * (1 - windup),
+          z + Math.cos(angle) * diameter,
+          0.45,
+          0.8,
+          0.45,
+          0xffdf97,
+          1,
+        );
+      }
+    }
     put(4, x, y, z, s * 2.6, s * 2.6, s, c, 1, 0.6, t);
     for (const side of [-1, 1]) {
       put(
@@ -1653,77 +1732,162 @@ function drawHunt(put) {
   }
   for (const [who, h] of Object.entries(run.hands)) {
     const owner = who === me() ? player : mate;
-    line(put, owner.x, owner.y + 2, owner.z, h.x, h.y, h.z, 0.13, 0x8bffed);
-    put(4, h.x, h.y, h.z, 4.8, 4.8, 2, 0x86faff, 1, t, t * 2);
-    put(
-      h.kind === "roof" ? 0 : 2,
-      h.x,
-      h.y,
-      h.z,
-      2.4,
-      2.6,
-      2.4,
-      h.col || (h.kind === "hunter" ? 0xff5287 : 0xffd893),
-      0.8,
-      t,
-      t * 2,
+    const tension = Math.min(
+      1,
+      Math.hypot(h.vx || 0, h.vy || 0, h.vz || 0) / 65,
     );
+    const color = who === me() ? 0x86faff : 0xffbb7a;
+    const bend = 1.5 * (1 - tension);
+    let last = [owner.x, owner.y + 2, owner.z];
+    for (let i = 1; i <= 6; i++) {
+      const q = i / 6;
+      const next = [
+        owner.x + (h.x - owner.x) * q,
+        owner.y + 2 + (h.y - owner.y - 2) * q - bend * Math.sin(q * Math.PI),
+        owner.z + (h.z - owner.z) * q,
+      ];
+      line(put, ...last, ...next, 0.085 + tension * 0.09, color);
+      last = next;
+    }
+    const size = 4.4 + Math.sin(t * 5) * 0.24 + tension;
+    put(4, h.x, h.y, h.z, size, size, 1, color, 1, 1.1, t);
+    payload(put, h, t, reduced ? 1 : 1 + tension * 0.25);
   }
   for (const b of run.bolts) {
-    const col = b.owner ? 0x92ffeb : 0xff491c;
-    put(2, b.x, b.y, b.z, 1.6, 2.2, 1.6, col, 1, t * 3, t);
-    put(4, b.x, b.y, b.z, 2.5, 2.5, 1, col, 1, t * 2, t);
-    if (b.owner)
-      line(put, b.x, b.y, b.z, b.from.x, b.from.y, b.from.z, 0.14, col);
+    if (b.age < 0) continue;
+    if (b.owner) {
+      payload(
+        put,
+        b,
+        t + b.age * 6,
+        reduced ? 1 : 1 + 0.26 * Math.sin((Math.PI * b.age) / b.duration),
+      );
+      let last = b;
+      for (let i = 1; i <= 6 && b.age > (i - 1) * 0.025; i++) {
+        const next = trajectory(b, b.age - i * 0.025);
+        line(
+          put,
+          last.x,
+          last.y,
+          last.z,
+          next.x,
+          next.y,
+          next.z,
+          (7 - i) * 0.052,
+          b.echo ? 0xe9a7ff : 0x92ffeb,
+        );
+        last = next;
+      }
+    } else {
+      const victim = b.target === me() ? player : mate;
+      const n = Math.max(
+        0.01,
+        Math.hypot(b.x - victim.x, b.y - victim.y - 2, b.z - victim.z),
+      );
+      line(
+        put,
+        b.x,
+        b.y,
+        b.z,
+        b.x + ((b.x - victim.x) * 3) / n,
+        b.y + ((b.y - victim.y - 2) * 3) / n,
+        b.z + ((b.z - victim.z) * 3) / n,
+        0.27,
+        0xff8d3d,
+      );
+      put(2, b.x, b.y, b.z, 1.6, 2.2, 1.6, 0xff491c, 1, t * 3, t);
+      put(4, b.x, b.y, b.z, 2.5, 2.5, 1, 0xffd177, 1, t * 2, t);
+    }
+  }
+  contacts = contacts.filter((c) => t - c.at < 0.34);
+  for (const c of contacts) {
+    const age = (t - c.at) / 0.34;
+    if (c.kind === "compress") {
+      const q = Math.min(1, (t - c.at) / squeezeTime);
+      if (q < 1)
+        payload(
+          put,
+          { ...c, kind: c.material },
+          t,
+          1 - 0.72 * q,
+          1 - 0.85 * q * q,
+        );
+      continue;
+    }
+    const size = 1 + Math.min(10, c.r) * (1 - (1 - age) ** 3);
+    put(4, c.x, c.y, c.z, size, size, 1, c.color, 1, 0.6, t);
+    if (!reduced && age < 0.4)
+      put(2, c.x, c.y, c.z, 4 * (1 - age), 2, 4 * (1 - age), 0xffedcf, 1);
   }
   if (run.ward > run.time)
     put(4, player.x, player.y + 2, player.z, 6, 6, 2, 0x8affee, 1, 1, t);
 }
-function avatar(put, x, z, col, altitude = 0) {
-  const h = altitude + 1.7 + Math.sin(t * 3 + x) * 0.18;
-  if (altitude > 1) {
+function avatar(put, body, col) {
+  const { x, z, y: altitude } = body;
+  const { bank, lean, stretch, wing, kick } = body.pose;
+  const h = altitude + 1.7 * stretch + Math.sin(t * 3 + x) * 0.12;
+  const headX = x + bank * 0.86,
+    headZ = z + lean * 0.86;
+  if (wing > 0.02) {
     for (const side of [-1, 1]) {
-      line(
-        put,
-        x,
-        h + 1,
-        z,
-        x + side * 3,
-        h + 2 + Math.sin(t * 5) * 0.5,
-        z + 1,
-        0.36,
-        col,
-      );
-      line(
-        put,
-        x + side * 3,
-        h + 2 + Math.sin(t * 5) * 0.5,
-        z + 1,
-        x + side * 5,
-        h + 0.5,
-        z + 2,
-        0.18,
-        col,
-      );
+      const flap = reduced ? 0 : Math.sin(t * 5) * 0.62;
+      const elbow = [
+        x + side * 3 * wing - bank,
+        h + 1 + wing * (1 + flap + side * bank),
+        z + wing - lean,
+      ];
+      const tip = [
+        x + side * 5.3 * wing - bank * 1.8,
+        h + 1 + wing * (-0.4 + flap * 0.58 + side * bank + kick),
+        z + 2 * wing - lean * 2,
+      ];
+      line(put, x, h + 1, z, ...elbow, 0.36 * wing, col);
+      line(put, ...elbow, ...tip, 0.2 * wing, col);
     }
   }
-  put(1, x, h, z, 2.1, 3, 2.1, 0x261629, 0, 0, t * 0.45);
-  put(2, x, h + 1.55, z, 1.5, 1.75, 1.5, col, 0.8);
-  for (const side of [-1, 1])
+  const width = 2.1 / Math.sqrt(stretch);
+  put(
+    1,
+    x,
+    h,
+    z,
+    width,
+    3 * stretch,
+    width,
+    0x261629,
+    0,
+    lean * 0.35,
+    0,
+    -bank * 0.35,
+  );
+  put(2, headX, h + 1.55 * stretch, headZ, 1.5, 1.75, 1.5, col, 0.8);
+  for (const side of [-1, 1]) {
     put(
       1,
-      x + side * 0.74,
-      h + 2.1,
-      z,
+      headX + side * 0.74,
+      h + 2.1 * stretch,
+      headZ,
       0.64,
       2,
       0.64,
       0x27172e,
       0,
+      lean * 0.24,
       0,
-      0,
-      -side * 0.48,
+      -side * 0.48 - bank * 0.35,
     );
+    put(
+      2,
+      x + side * (1.24 + kick * 0.6),
+      h + 0.36 + kick,
+      z,
+      0.48,
+      0.78,
+      0.48,
+      col,
+      1,
+    );
+  }
   put(4, x, 0.21, z, 3.5, 3.5, 1, col, 0.8, Math.PI / 2);
 }
 function line(put, x, y, z, X, Y, Z, width, col) {
@@ -1988,7 +2152,7 @@ function magic(put, b) {
       spike((i * tau) / 8, reach * 0.7, fade * 19 + 0.25, 2.3);
   }
 }
-function keeper(put, boss = null) {
+function keeper(put, boss = null, pose = 1) {
   const a = camera.yaw,
     c = Math.cos(a),
     s = Math.sin(a),
@@ -1998,10 +2162,10 @@ function keeper(put, boss = null) {
     put(
       mesh,
       (boss?.x || 0) + (x + dx) * c + dz * s,
-      y + dy,
+      y + dy * pose,
       (boss?.z || 0) + dz * c - (x + dx) * s,
-      w,
-      h,
+      w / Math.sqrt(pose),
+      h * pose,
       d,
       col,
       glow,
@@ -2289,8 +2453,8 @@ function draw(put) {
       }
     }
   }
-  avatar(put, player.x, player.z, 0x98fff0, player.y);
-  if (role) avatar(put, mate.x, mate.z, 0xffb459, mate.y);
+  avatar(put, player, 0x98fff0);
+  if (role) avatar(put, mate, 0xffb459);
   if (screen === "play") drawHunt(put);
   for (const b of blasts) magic(put, b);
   for (const d of debris) {
@@ -2329,6 +2493,10 @@ function frame(now) {
   const dt = Math.min(0.12, (now - previous) / 1000);
   previous = now;
   t += dt;
+  while (pendingFx.length && pendingFx[0].at <= t) {
+    const { kind, p, r, from } = pendingFx.shift();
+    playBurst(kind, p, r, from);
+  }
   camera.shake *= Math.exp(-dt * 7);
   heat = Math.max(0, heat - dt * 0.13);
   if (screen === "play") {
@@ -2354,6 +2522,8 @@ function frame(now) {
     }
   }
   debris = debris.filter((d) => d.life > 0);
+  player.pose = pilotPose(player, dt, t, reduced);
+  if (role) mate.pose = pilotPose(mate, dt, t, reduced);
   gpu.render(camera, t, draw);
   if (screen === "play" && !$("hud").hidden) markers();
   if (screen === "play" && t - lastHud > 0.14) {

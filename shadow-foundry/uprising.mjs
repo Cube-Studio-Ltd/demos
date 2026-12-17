@@ -1,3 +1,4 @@
+import { pull, trajectory } from "./motion.mjs";
 // The host owns the encounter. Both pilots can redirect attacks aimed at either one.
 export const mutations = {
   storm: ["Chain lightning", "Thrown objects arc to a second hunter."],
@@ -105,6 +106,7 @@ export function impact(s, who, p, power, world, r = 10) {
         world.fx("block", u, 5);
       }
       u.hp -= power;
+      u.hitAt = s.time;
     }
     if (pull && d < r * 1.9) {
       u.x += (p.x - u.x) * 0.65;
@@ -156,6 +158,7 @@ export function manipulate(s, who, action, aim, origin, world, speed = 0) {
       source = { ...victim, kind: "hunter" };
     } else source = world.lift(aim, origin);
     if (!source) return;
+    source.pilot = who;
     s.hands[who] = source;
     world.fx("grab", source, 3);
     return;
@@ -174,6 +177,7 @@ export function manipulate(s, who, action, aim, origin, world, speed = 0) {
   const damage =
     hand.kind === "missile" ? 23 : hand.kind === "hunter" ? 15 : 10;
   if (action === "crush") {
+    world.fx("compress", hand, 3);
     if (traits.includes("blood") && hand.kind !== "stone")
       s.hp = Math.min(100, s.hp + 9);
     impact(s, who, hand, damage, world, 14);
@@ -197,6 +201,7 @@ export function manipulate(s, who, action, aim, origin, world, speed = 0) {
       echo: i > 0,
       power,
       kind: hand.kind,
+      col: hand.col,
     });
   }
   world.fx("throw", hand, 3);
@@ -207,15 +212,7 @@ export function step(s, dt, pilots, world) {
   s.clock += dt;
   const duo = !!pilots.guest;
   for (const [who, h] of Object.entries(s.hands)) {
-    const p = pilots[who],
-      to = h.to || p,
-      dx = to.x - p.x,
-      dz = to.z - p.z,
-      scale = Math.min(1, 10 / Math.max(1, Math.hypot(dx, dz))),
-      k = 1 - Math.exp(-dt * 12);
-    h.x += (p.x + dx * scale - h.x) * k;
-    h.z += (p.z + dz * scale - h.z) * k;
-    h.y += (p.y + 6 + Math.min(7, Math.max(0, to.y - p.y) * 0.4) - h.y) * k;
+    pull(h, pilots[who], dt);
   }
   const total = [3, 5, 7, 1][s.wave] + (duo && s.wave !== 3 ? 2 : 0);
   if (s.phase === "fight" && s.next < total && s.clock >= s.spawn) {
@@ -280,6 +277,7 @@ export function step(s, dt, pilots, world) {
           power: u.boss ? 16 : u.heavy ? 13 : 8,
         });
       }
+      u.firedAt = s.time;
       world.fx("launch", u, 3);
     }
   }
@@ -320,11 +318,8 @@ export function step(s, dt, pilots, world) {
     if (!b.owner && s.freeze > s.time) return true;
     b.age += dt;
     if (b.owner) {
-      const q = Math.min(1, Math.max(0, b.age / b.duration));
-      for (const axis of ["x", "y", "z"])
-        b[axis] = b.from[axis] + (b.to[axis] - b.from[axis]) * q;
-      b.y += Math.sin(q * Math.PI) * 4;
-      if (q < 1) return true;
+      Object.assign(b, trajectory(b, b.age));
+      if (b.age < b.duration) return true;
       if (b.kind === "hunter" && b.age - dt < b.duration && !b.echo) {
         s.units.push({ x: b.x, y: b.y, z: b.z, hp: 0 });
       }
