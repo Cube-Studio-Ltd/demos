@@ -747,3 +747,220 @@ meter::-webkit-meter-optimum-value {
   background: linear-gradient(90deg, #ffa75e, #fff2be);
   box-shadow: 0 0 7px #ffc353;
 }
+
+#lesson {
+  background: transparent;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  color: #ffdda6;
+  padding: 12px 0 2px;
+}
+#arenaChoice {
+  margin: 12px 0 18px;
+  display: flex;
+  gap: 6px;
+}
+#arenaChoice button[aria-pressed="true"] {
+  background: #9fe5c2;
+  color: #102c30;
+}
+#meadowTools {
+  display: flex;
+  gap: 5px;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+#meadowTools button {
+  font-size: 12px;
+  background: #20182fe8;
+}
+#coach {
+  position: absolute;
+  top: 66px;
+  left: 0;
+  max-width: 94vw;
+  width: 370px;
+  box-sizing: border-box;
+  border: 1px solid #ffffff35;
+  border-radius: 13px;
+  box-shadow: 0 10px 35px #1b183739;
+  background: linear-gradient(145deg, #251931f7, #141327ed);
+  padding: 11px 13px;
+  pointer-events: auto;
+}
+#coach button {
+  font: 600 11px inter;
+  padding: 5px 7px;
+}
+.lessonBar,
+#lessonEnd,
+.combo {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.lessonBar strong {
+  font-size: 14px;
+  flex: 1;
+}
+#lessonEnd {
+  margin-top: 8px;
+}
+#advance {
+  background: #a2f6d6;
+  color: #171828;
+  margin-left: auto;
+}
+.combo {
+  justify-content: center;
+  margin: 10px auto 8px;
+  gap: 3px;
+}
+.combo em {
+  font: 20px Georgia;
+  color: #cca789;
+}
+.pose {
+  display: flex;
+  flex: 1;
+  max-width: 76px;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #ffffff23;
+  border-radius: 8px;
+  background: #ffffff09;
+  color: #f1d5b6;
+  position: relative;
+  padding: 4px 1px;
+  font: 600 10px inter;
+  text-align: center;
+}
+.pose svg {
+  width: 100%;
+  height: 47px;
+  max-width: 57px;
+}
+.pose kbd {
+  display: grid;
+  place-items: center;
+  font: 700 15px monospace;
+  min-width: 28px;
+  height: 29px;
+  padding: 1px 4px;
+  margin: 7px 0 9px;
+  border: 1px solid currentColor;
+  border-bottom-width: 3px;
+  border-radius: 6px;
+}
+.pose.passed {
+  color: #9ceacd;
+  background: #64c89a29;
+}
+.pose.passed:after {
+  content: "✓";
+  position: absolute;
+  right: 3px;
+  top: 1px;
+}
+.pose.current {
+  color: #ffce87;
+  background: #f7a83b27;
+  border-color: #ffc280;
+  box-shadow: 0 0 15px #ff983d40;
+}
+#tip {
+  font-size: 12px;
+  min-height: 32px;
+  color: #fff1de;
+}
+#recipes {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+}
+#recipes .combo {
+  padding: 0;
+  background: none;
+  border: none;
+}
+#recipes .pose {
+  font-size: 10px;
+}
+#recipes small {
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 12px;
+  color: #9ceacd;
+}
+#hud:has(#coach:not([hidden])) #guide {
+  display: none;
+}
+@media (max-width: 900px), (max-height: 600px) {
+  #coach {
+    width: min(330px, 89vw);
+    top: 59px;
+    padding: 7px 9px;
+  }
+  .pose svg {
+    height: 34px;
+  }
+  .pose kbd {
+    margin: 3px;
+  }
+  .combo {
+    margin: 5px auto;
+  }
+  #tip {
+    min-height: 20px;
+  }
+  #lessonEnd {
+    margin-top: 4px;
+  }
+  #meadowTools button {
+    padding: 6px 7px;
+    font-size: 10px;
+  }
+  #hud:has(#coach:not([hidden])) #impact {
+    top: 54%;
+  }
+}
+@media (max-width: 610px) {
+  #meadowTools {
+    flex-direction: column;
+  }
+  #coach {
+    top: 66px;
+  }
+  #home .modes button {
+    font-size: 14px;
+    padding: 11px;
+  }
+}
+
+#effect {
+  color: #f8c382;
+  font: 600 12px inter;
+  margin-top: 7px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pose.current svg {
+    animation: liftHand 1.35s ease-in-out infinite;
+  }
+  @keyframes liftHand {
+    50% {
+      transform: translateY(-3px) scale(1.04);
+    }
+  }
+}
+@media (max-width: 640px), (max-height: 530px) {
+  #hud:has(#coach:not([hidden])) #walk {
+    display: none;
+  }
+  #hud:has(#coach:not([hidden])) #seal {
+    font-size: 10px;
+    margin: 0;
+    padding: 4px;
+  }
+}

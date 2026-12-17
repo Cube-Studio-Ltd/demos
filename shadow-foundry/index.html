@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#221325" />
     <title>Shadow Foundry · Cube Studio</title>
-    <link rel="stylesheet" href="hollow.css?v=hands" />
+    <link rel="stylesheet" href="hollow.css?v=vale" />
     <script defer src="../three.min.js"></script>
     <script defer src="lib/peerjs.min.js"></script>
-    <script type="module" src="hollow.js?v=hands"></script>
+    <script type="module" src="hollow.js?v=vale"></script>
   </head>
   <body>
     <canvas
@@ -26,17 +26,23 @@
     <main id="home">
       <small>THE HOLLOW &nbsp; / &nbsp; SOLO + ONLINE CO-OP</small>
       <h1>Shadow<br /><i>Foundry</i></h1>
-      <p>The city sent an army. Throw it back.</p>
+      <p>Master five spells. Tear the world apart.</p>
       <div class="modes">
         <button id="solo" disabled>Play solo ↗</button
+        ><button id="sandbox" disabled>Sandbox</button
         ><button id="coop" disabled>Team up</button>
       </div>
+      <button id="lesson" disabled>✧ Learn the moves</button>
       <div id="record"></div>
       <p class="meta" id="load">Opening the gate…</p>
     </main>
     <section id="lobby" class="panel" hidden>
       <small>SHADOW FOUNDRY / ONLINE DUO</small>
       <h2>Break it together.</h2>
+      <div id="arenaChoice">
+        <button id="battleRoom" aria-pressed="true">City battle</button
+        ><button id="valeRoom" aria-pressed="false">Meadow sandbox</button>
+      </div>
       <button id="host">Create room</button>
       <button id="invite" hidden>Copy invite</button>
       <form id="join">
@@ -55,6 +61,27 @@
         </div>
         <span id="build"></span>
       </div>
+      <div id="meadowTools" hidden>
+        <button id="learn">Combo guide</button
+        ><button id="battle">Start battle ↗</button>
+      </div>
+      <section id="coach" hidden aria-label="Spell practice">
+        <div class="lessonBar">
+          <button id="prevSpell" aria-label="Previous spell">‹</button
+          ><strong id="spellTitle"></strong
+          ><button id="nextSpell" aria-label="Next spell">›</button
+          ><button id="device"></button
+          ><button id="hideCoach" aria-label="Close guide">×</button>
+        </div>
+        <div id="effect"></div>
+        <div id="chain"></div>
+        <div id="tip" role="status"></div>
+        <div id="lessonEnd">
+          <button id="demoMove">Show me ▷</button
+          ><button id="again">Restart</button
+          ><button id="advance">Next spell →</button>
+        </div>
+      </section>
       <div id="targets"></div>
       <aside id="navigation">
         <small>HORIZON</small><strong id="beacon"></strong
@@ -110,6 +137,7 @@
         to build power and release to cast.
       </p>
       <div id="recipes"></div>
+      <button id="practiceBook">Practice in the meadow ↗</button>
       <p>
         Move with WASD or the arrows. Hold the left mouse button or pinch to
         pull a hunter, a missile or part of a building. Aim and release to

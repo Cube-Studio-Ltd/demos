@@ -1,3 +1,4 @@
+import { grassMesh } from "./meadow.mjs";
 export async function renderer(canvas, lost) {
   const T = globalThis.THREE,
     adapter = await navigator.gpu?.requestAdapter();
@@ -9,7 +10,7 @@ export async function renderer(canvas, lost) {
   device.lost.then(lost);
   const context = canvas.getContext("webgpu"),
     format = navigator.gpu.getPreferredCanvasFormat();
-  const res = await fetch("hollow.wgsl");
+  const res = await fetch("hollow.wgsl?v=vale");
   if (!res.ok) throw Error("Could not load the sky.");
   const module = device.createShaderModule({ code: await res.text() });
   const errors = (await module.getCompilationInfo()).messages.filter(
@@ -71,12 +72,25 @@ export async function renderer(canvas, lost) {
     layout: sky.getBindGroupLayout(0),
     entries: [{ binding: 0, resource: { buffer: uniform } }],
   });
+  const roof = new T.Shape();
+  roof.moveTo(-0.5, -0.5);
+  roof.lineTo(0, 0.5);
+  roof.lineTo(0.5, -0.5);
+  roof.closePath();
   const geometries = [
     new T.BoxGeometry(),
     new T.ConeGeometry(0.65, 1, 4),
     new T.OctahedronGeometry(0.65),
     new T.CylinderGeometry(0.5, 0.5, 1, 10),
     new T.TorusGeometry(0.5, 0.035, 4, 40),
+    grassMesh(T),
+    new T.IcosahedronGeometry(0.5, 1),
+    new T.ConeGeometry(0.5, 1, 8),
+    new T.ExtrudeGeometry(roof, { depth: 1, bevelEnabled: false }).translate(
+      0,
+      0,
+      -0.5,
+    ),
   ];
   const buffers = geometries.map((g) => {
     const geo = g.index ? g.toNonIndexed() : g,
@@ -130,7 +144,7 @@ export async function renderer(canvas, lost) {
     ray = new T.Raycaster(),
     plane = new T.Plane(new T.Vector3(0, 1, 0), -0.4);
   const palette = new Map(),
-    bins = Array.from({ length: 5 }, () => []);
+    bins = Array.from({ length: geometries.length }, () => []);
   let depth,
     w = 0,
     h = 0;
@@ -200,7 +214,7 @@ export async function renderer(canvas, lost) {
         t,
         w / h,
         f.yaw,
-        0,
+        f.meadow ? 1 : 0,
         0,
       ]),
     );

@@ -1,3 +1,5 @@
+import { Meadow, scenery } from "./meadow.mjs";
+import { createCoach, comboCard } from "./coach.mjs";
 import { Weave, paths, riteFor, measure, safeMotion } from "./weave.mjs";
 import { drawWeave } from "./seals.mjs?v=hands";
 import { payload, trajectory, pilotPose } from "./motion.mjs";
@@ -12,7 +14,7 @@ import {
   resolveKills,
   scoreOf,
 } from "./uprising.mjs?v=motion";
-import { renderer } from "./hollow-render.js?v=uprising";
+import { renderer } from "./hollow-render.js?v=vale";
 import { City, district, architecture } from "./hollow-world.mjs?v=reactions";
 import { Score } from "./hollow-audio.js?v=hands";
 import {
@@ -31,10 +33,13 @@ const $ = (s) => document.getElementById(s),
   limit = (n, a, b) => Math.max(a, Math.min(b, n)),
   tau = Math.PI * 2;
 const world = $("world"),
-  city = new City(),
+  cityWorld = new City(),
   music = new Score(),
   wings = new Wings(),
   signs = new HandSigns();
+let city = cityWorld,
+  meadow = false,
+  hostMeadow = false;
 const aim = { u: 0.5, v: 0.52 },
   camera = { x: 0, z: 0, yaw: 0.48, zoom: 27, shake: 0 },
   player = { x: 0, y: 0, z: 0 },
@@ -341,10 +346,15 @@ let summons = [],
   syncAt = 0,
   previewPoint = null,
   lastHint = "";
+const coach = createCoach(
+  $,
+  seal,
+  cancelSeal,
+  () => avOn && !!stream?.getVideoTracks().length,
+);
 for (const path of paths) {
   const row = document.createElement("div");
-  row.innerHTML =
-    "<b>" + (path.index + 1) + " · " + path.name + "</b>" + path.guide;
+  row.innerHTML = comboCard(path);
   $("recipes").append(row);
 }
 function cancelSeal() {
@@ -759,6 +769,7 @@ function shards(x, y, z, n, col, power) {
   if (debris.length > 780) debris.splice(0, debris.length - 780);
 }
 function showCast(p, origin) {
+  if (p.sealed && origin === player) coach.success(p.id);
   origin.releaseAt = t;
   if (Math.hypot(p.x - player.x, p.z - player.z) > 110) return;
   const rite = p.sealed ? riteFor(p.id) : null,
@@ -821,7 +832,15 @@ function showCast(p, origin) {
   feedback(p.combo || rite?.name || arts.get(p.id).name);
 }
 function ruin(o, coreSound = true) {
+  if (o.kind === "grass") return;
   if (Math.hypot(o.x - player.x, o.z - player.z) > 110) return;
+  if (meadow && o.kind !== "tree") {
+    collapses.push({ o, at: t });
+    if (o.kind === "peak" || o.kind === "hill") {
+      music.tone(95, 28, 1.45, 0.45, "triangle");
+      if (!reduced) camera.shake = Math.max(camera.shake, 0.53);
+    }
+  }
   if (o.monument) {
     collapses.push({ o, at: t });
     courseDelay = t + 2.1;
@@ -922,7 +941,7 @@ function apply(p, who, landed = false) {
     city.damage.set(o.id, v);
     changes.push([o.id, v]);
     if (!v) {
-      ruins++;
+      if (o.kind !== "grass") ruins++;
       ruin(o);
     } else shards(o.x, o.body * 0.6, o.z, 5, o.style.trim, 5);
   }
@@ -999,11 +1018,23 @@ function rebuild() {
   restoreAt = t + 1;
   if (role === "guest" || run.phase !== "free") return;
   resetCity();
+  run.hands = {};
+  run.bolts = [];
+  grip = "";
   pair.send?.({ k: "reset" });
-  feedback("The city rises");
+  feedback(meadow ? "Meadow restored" : "The city rises");
 }
 $("rebuild").onclick = rebuild;
-function start(side = "") {
+function start(side = "", field = false, training = false) {
+  meadow = field;
+  city = meadow ? new Meadow() : cityWorld;
+  camera.meadow = meadow;
+  visible("navigation", !meadow);
+  visible("health", !meadow);
+  visible("meadowTools", meadow);
+  visible("battle", !side);
+  visible("practiceBook", !side || meadow);
+  coach.close();
   for (const body of [player, mate]) {
     body.motion = null;
     delete body.grabAt;
@@ -1011,6 +1042,7 @@ function start(side = "") {
   }
   run = fresh();
   shown = "";
+  if (meadow) run.phase = "free";
   role = side;
   screen = "play";
   keys.clear();
@@ -1023,7 +1055,13 @@ function start(side = "") {
   restoreAt = 0;
   Object.assign(player, { x: side === "guest" ? 3 : 0, z: 0 });
   Object.assign(mate, { x: 0, z: 0 });
-  Object.assign(camera, { x: player.x, z: 0, yaw: 0.48, zoom: 27, shake: 0 });
+  Object.assign(camera, {
+    x: player.x,
+    z: 0,
+    yaw: meadow ? 0 : 0.48,
+    zoom: 27,
+    shake: 0,
+  });
   resetCity();
   city.around(player.x, player.z);
   chooseCourse();
@@ -1042,8 +1080,12 @@ function start(side = "") {
   music.start();
   phaseUI();
   setAim(0.5, 0.48);
+  if (training) coach.open();
 }
 function home() {
+  coach.close();
+  meadow = camera.meadow = false;
+  city = cityWorld;
   screen = "home";
   role = "";
   visible("upgrade", false);
@@ -1067,9 +1109,38 @@ function enterMedia() {
   if (mediaMode === "off") enableMedia();
   music.start();
 }
-$("solo").onclick = () => {
+function train() {
   enterMedia();
+  start("", true, true);
+}
+$("lesson").onclick = train;
+$("sandbox").onclick = () => {
+  enterMedia();
+  start("", true);
+};
+$("practiceBook").onclick = () => {
+  $("book").close();
+  if (meadow) coach.open();
+  else if (!role) train();
+};
+$("learn").onclick = () => coach.open();
+$("battle").onclick = () => {
+  if (role) return;
+  try {
+    localStorage.setItem("sf-intro", "done");
+  } catch {}
   start();
+};
+$("solo").onclick = () => {
+  let first = true;
+  try {
+    first = localStorage.getItem("sf-intro") !== "done";
+  } catch {}
+  if (first) train();
+  else {
+    enterMedia();
+    start();
+  }
 };
 $("retry").onclick = () => {
   if (role === "host") pair.send({ k: "retry" });
@@ -1084,7 +1155,15 @@ $("done").onclick = $("exit").onclick = $("back").onclick = home;
 $("mix").onclick = () => {
   $("mix").textContent = music.toggle() ? "Sound off" : "Sound on";
 };
+function roomType(field) {
+  hostMeadow = field;
+  $("battleRoom").setAttribute("aria-pressed", String(!field));
+  $("valeRoom").setAttribute("aria-pressed", String(field));
+}
+$("battleRoom").onclick = () => roomType(false);
+$("valeRoom").onclick = () => roomType(true);
 function lobby() {
+  roomType(new URLSearchParams(location.search).get("map") === "meadow");
   screen = "lobby";
   room = "";
   visible("home", false);
@@ -1095,7 +1174,7 @@ function lobby() {
 }
 $("coop").onclick = lobby;
 const pair = new Pair(
-  (isHost) => start(isHost ? "host" : "guest"),
+  (isHost) => start(isHost ? "host" : "guest", hostMeadow),
   (m) => {
     if (!m || screen !== "play") return;
     if (role === "guest") {
@@ -1104,6 +1183,7 @@ const pair = new Pair(
         return;
       }
       if (m.k === "state") {
+        if (meadow !== (m.meadow === true)) start("guest", m.meadow === true);
         run = m.run;
         ruins = m.ruins;
         phaseUI();
@@ -1187,7 +1267,8 @@ const pair = new Pair(
 
     if (role === "guest" && m.k === "reset") {
       resetCity();
-      feedback("The city rises");
+      grip = "";
+      feedback(meadow ? "Meadow restored" : "The city rises");
     }
     if (
       role === "guest" &&
@@ -1206,7 +1287,7 @@ const pair = new Pair(
         if (![a, b, i].every(Number.isInteger) || i < 0 || i > 3) continue;
         if (Math.abs(a - city.cx) <= 4 && Math.abs(b - city.cz) <= 4) {
           const o = city.tile(a, b).objects[i];
-          if (!v && city.hp(o) > 0) ruin(o);
+          if (o && !v && city.hp(o) > 0) ruin(o);
         }
         city.damage.set(id, v);
       }
@@ -1242,6 +1323,7 @@ $("join").onsubmit = (e) => {
 $("invite").onclick = async () => {
   const url = new URL(location.href);
   url.searchParams.set("room", room);
+  url.searchParams.set("map", hostMeadow ? "meadow" : "city");
   try {
     await navigator.clipboard.writeText(url.href);
     $("net").textContent = "Invite copied · " + room;
@@ -1616,7 +1698,7 @@ setAim(0.5, 0.52);
 const me = () => (role === "guest" ? "guest" : "host");
 function snapshot() {
   if (role === "host") {
-    pair.send?.({ k: "state", run, ruins });
+    pair.send?.({ k: "state", run, ruins, meadow });
     lastSnapshot = t;
   }
 }
@@ -1727,7 +1809,7 @@ function damageBlock(b, damage) {
   const v = Math.max(0, city.hp(b) - damage);
   city.damage.set(b.id, v);
   if (!v) {
-    ruins++;
+    if (b.kind !== "grass") ruins++;
     ruin(b);
   }
   return [b.id, v];
@@ -1737,7 +1819,13 @@ const arena = {
   lift(aim, origin) {
     const b = city
       .targets(aim.x, aim.z, 11)
-      .find((o) => !o.monument && !lifts.has(o.id) && dist(o, origin) < 55);
+      .find(
+        (o) =>
+          !o.monument &&
+          o.kind !== "grass" &&
+          !lifts.has(o.id) &&
+          dist(o, origin) < 55,
+      );
     if (!b) return { kind: "stone", x: origin.x, y: origin.y + 1, z: origin.z };
     const change = damageBlock(b, 1);
     pair.send?.({ k: "blocks", changes: [change], ruins });
@@ -1849,7 +1937,13 @@ function phaseUI() {
       $("best").textContent += " · Host chooses what’s next";
     music.tone(win ? 220 : 164, win ? 880 : 40, 1.5, 0.38, "triangle");
   } else {
-    feedback(run.phase === "free" ? "Free flight" : chapters[run.wave]);
+    feedback(
+      meadow
+        ? "Sunwind Meadow"
+        : run.phase === "free"
+          ? "Free flight"
+          : chapters[run.wave],
+    );
   }
 }
 function simulate(dt) {
@@ -1875,20 +1969,24 @@ function huntHUD() {
   const h = run.hands[me()],
     boss = run.units.find((u) => u.boss),
     free = run.phase === "free";
-  $("label").textContent = free
-    ? "FREE FLIGHT"
-    : run.wave +
-      1 +
-      " / 4   " +
-      chapters[run.wave].toUpperCase() +
-      (role ? " · DUO" : "");
-  $("score").textContent = free
-    ? ruins + " ruins · " + district(city.cx, city.cz).name
-    : scoreOf(run, ruins) +
-      " pts · " +
-      run.kills +
-      " down" +
-      (run.combo > 1 && run.time - run.last < 3 ? " · ×" + run.combo : "");
+  $("label").textContent = meadow
+    ? "SUNWIND MEADOW" + (role ? " · DUO" : "")
+    : free
+      ? "FREE FLIGHT"
+      : run.wave +
+        1 +
+        " / 4   " +
+        chapters[run.wave].toUpperCase() +
+        (role ? " · DUO" : "");
+  $("score").textContent = meadow
+    ? ruins + " destroyed · Sandbox"
+    : free
+      ? ruins + " ruins · " + district(city.cx, city.cz).name
+      : scoreOf(run, ruins) +
+        " pts · " +
+        run.kills +
+        " down" +
+        (run.combo > 1 && run.time - run.last < 3 ? " · ×" + run.combo : "");
   $("hp").textContent = (role ? "Team " : "") + run.hp + " HP";
   $("life").value = run.hp;
   $("build").textContent = run.builds[me()]
@@ -1922,6 +2020,7 @@ function guideText(h, boss, free) {
     );
   if (run.units.some((u) => u.guard))
     return "Armored hunter · Throw a roof or missile to break its shield";
+  if (meadow) return "N · Magic    F · Fly    WASD · Move    Right drag · Turn";
   if (free) return "Explore the skyline · Point or press P to mark a landmark";
   if (!run.kills)
     return avOn
@@ -1962,6 +2061,43 @@ function markers() {
   });
 }
 function drawHunt(put) {
+  const example = coach.example();
+  if (example && example.flight < 1) {
+    const p = {
+      x: player.x - Math.sin(camera.yaw) * 16,
+      y: 4,
+      z: player.z - Math.cos(camera.yaw) * 16,
+    };
+    drawWeave(
+      put,
+      line,
+      player,
+      p,
+      example.path,
+      example.m,
+      t,
+      reduced,
+      example.flight,
+    );
+  } else if (example) {
+    const f = Math.min(1, (example.flight - 1) * example.path.flight * 1.8);
+    if (f < 1)
+      for (let j = 0; j < 14; j++) {
+        const a = (tau * j) / 14;
+        put(
+          2,
+          player.x - Math.sin(camera.yaw) * 16 + Math.cos(a) * f * 9,
+          3 + Math.sin(f * Math.PI) * 3,
+          player.z - Math.cos(camera.yaw) * 16 + Math.sin(a) * f * 9,
+          1 - f,
+          5 * (1 - f),
+          1 - f,
+          example.path.color,
+          1,
+        );
+      }
+  }
+
   if (seal.path)
     drawWeave(put, line, player, point(), seal.path, seal.m, t, reduced);
   if (remoteCharge && t - remoteCharge.last < 0.9)
@@ -2614,71 +2750,88 @@ function draw(put) {
               fade: limit(1 - (t - falling.at) / falling.path.flight, 0, 1),
             }
           : null;
-  city.draw(put, cutaway, (b, draw) => {
-    const lift = lifts.get(b.id);
-    if (!lift) {
-      if (b.monument || !field || dist(b, field.p) > 10) return false;
-      const k = field.m.lift * field.fade,
-        angle = field.m.roll * 0.8 * field.fade,
-        origin = field.p,
-        dx = b.x - origin.x,
-        dz = b.z - origin.z;
-      const x = origin.x + dx * Math.cos(angle) - dz * Math.sin(angle),
-        z = origin.z + dz * Math.cos(angle) + dx * Math.sin(angle);
+  city.draw(
+    put,
+    cutaway,
+    (b, draw) => {
+      if (b.kind === "grass") return false;
+      const lift = lifts.get(b.id);
+      if (!lift) {
+        if (b.monument || !field || dist(b, field.p) > 10) return false;
+        const k = field.m.lift * field.fade,
+          angle = field.m.roll * 0.8 * field.fade,
+          origin = field.p,
+          dx = b.x - origin.x,
+          dz = b.z - origin.z;
+        const x = origin.x + dx * Math.cos(angle) - dz * Math.sin(angle),
+          z = origin.z + dz * Math.cos(angle) + dx * Math.sin(angle);
+        if (meadow) {
+          scenery(
+            (mesh, X, Y, Z, ...args) =>
+              draw(mesh, X + x - b.x, Y + k * 8, Z + z - b.z, ...args),
+            b,
+            city.hp(b),
+            t,
+            0,
+          );
+          return true;
+        }
+        architecture(
+          (mesh, X, Y, Z, sx, sy, sz, col, glow, rx = 0, ry = 0, rz = 0) =>
+            draw(
+              mesh,
+              X + x - b.x,
+              Y + k * 8,
+              Z + z - b.z,
+              sx,
+              sy,
+              sz,
+              col,
+              glow,
+              rx,
+              ry,
+              rz,
+            ),
+          b,
+          true,
+          city.hp(b),
+        );
+        return true;
+      }
+      const u = limit((t - lift.at) / 1.72, 0, 1),
+        k = u * u,
+        core = lift.core;
+      const dx = b.x - core.x,
+        dz = b.z - core.z,
+        a = k * 1.55;
+      const x = core.x + (dx * Math.cos(a) - dz * Math.sin(a)) * (1 - k),
+        z = core.z + (dx * Math.sin(a) + dz * Math.cos(a)) * (1 - k);
+      const scale = 1 - 0.92 * k;
       architecture(
-        (mesh, X, Y, Z, sx, sy, sz, col, glow, rx = 0, ry = 0, rz = 0) =>
+        (mesh, X, Y, Z, sx, sy, sz, col, glow, rx = 0, ry = 0, rz = 0) => {
           draw(
             mesh,
-            X + x - b.x,
-            Y + k * 8,
-            Z + z - b.z,
-            sx,
-            sy,
-            sz,
+            x + (X - b.x) * scale,
+            Y * scale + coreHeight(core) * k,
+            z + (Z - b.z) * scale,
+            sx * scale,
+            sy * scale,
+            sz * scale,
             col,
             glow,
             rx,
-            ry,
-            rz,
-          ),
+            ry + a,
+            rz + u * 0.35,
+          );
+        },
         b,
         true,
         city.hp(b),
       );
       return true;
-    }
-    const u = limit((t - lift.at) / 1.72, 0, 1),
-      k = u * u,
-      core = lift.core;
-    const dx = b.x - core.x,
-      dz = b.z - core.z,
-      a = k * 1.55;
-    const x = core.x + (dx * Math.cos(a) - dz * Math.sin(a)) * (1 - k),
-      z = core.z + (dx * Math.sin(a) + dz * Math.cos(a)) * (1 - k);
-    const scale = 1 - 0.92 * k;
-    architecture(
-      (mesh, X, Y, Z, sx, sy, sz, col, glow, rx = 0, ry = 0, rz = 0) => {
-        draw(
-          mesh,
-          x + (X - b.x) * scale,
-          Y * scale + coreHeight(core) * k,
-          z + (Z - b.z) * scale,
-          sx * scale,
-          sy * scale,
-          sz * scale,
-          col,
-          glow,
-          rx,
-          ry + a,
-          rz + u * 0.35,
-        );
-      },
-      b,
-      true,
-      city.hp(b),
-    );
-    return true;
-  });
+    },
+    t,
+  );
   if (screen === "home" || screen === "lobby") keeper(put);
   if (screen === "play") {
     for (const o of city.beacons) {
@@ -2808,6 +2961,34 @@ function draw(put) {
     }
   }
   for (const { o, at } of collapses) {
+    if (o.kind) {
+      const age = (t - at) / (o.kind === "peak" ? 1.3 : 0.75);
+      if (age >= 1) continue;
+      const k = age * age;
+      scenery(
+        (mesh, x, y, z, sx, sy, sz, col, glow, rx = 0, ry = 0, rz = 0) => {
+          put(
+            mesh,
+            x + (x - o.x) * k * 0.4,
+            y * (1 - k),
+            z + (z - o.z) * k * 0.4,
+            sx * (1 - k * 0.3),
+            sy * (1 - k),
+            sz,
+            col,
+            glow,
+            rx,
+            ry,
+            rz + Math.sin(x + z) * k * 0.43,
+          );
+        },
+        o,
+        o.max,
+        t,
+        0,
+      );
+      continue;
+    }
     const f = limit((t - at) / 2, 0, 1),
       a = f * f * 0.8;
     architecture(
@@ -2911,6 +3092,7 @@ function frame(now) {
   previous = now;
   t += dt;
   updateWeave(now, dt);
+  coach.update();
   while (pendingFx.length && pendingFx[0].at <= t) {
     const { kind, p, r, from } = pendingFx.shift();
     playBurst(kind, p, r, from);
@@ -2995,7 +3177,9 @@ function frame(now) {
   }
   requestAnimationFrame(frame);
 }
-const entrances = [...document.querySelectorAll("#solo,#coop")];
+const entrances = [
+  ...document.querySelectorAll("#solo,#coop,#lesson,#sandbox"),
+];
 entrances.forEach((b) => (b.disabled = true));
 try {
   gpu = await renderer(world, () => {
