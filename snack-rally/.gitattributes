@@ -1,0 +1,2 @@
+# The game files are checked against sizes and hashes listed in wasm-cache.json: git must store them byte for byte.
+* -text
