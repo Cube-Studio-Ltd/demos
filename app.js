@@ -12,6 +12,7 @@ window.addEventListener('hashchange',()=>location.reload());
 function script(path,done){const s=document.createElement('script');s.src=path;s.onload=done;document.body.append(s)}
 const cards={
  shadow:['Shadow Foundry','Shadow Foundry','Grab hunters, throw missiles back and mutate your powers in a free solo or co-op WebGPU game.','Tangkap pemburu, lempar balik misil, dan pilih mutasi dalam game WebGPU gratis. Main solo atau berdua.'],
+ snack:['Snack Rally','Snack Rally','Race four animals in snack-built karts across three tracks. An Unreal Engine 5 game that runs in your browser with WebGPU.','Balapan empat hewan dengan kart camilan di tiga trek. Game Unreal Engine 5 yang berjalan langsung di browser dengan WebGPU.'],
  kaskita:['KasKita finance simulator','KasKita · Simulasi keuangan','Run a shop or spend a year at a rural bank in this Indonesian-language visual novel.','Bantu pemilik usaha menutup buku atau jalani 12 bulan sebagai staf pajak BPR.'],
  marks:['Assessment desk','Meja penilaian','Edit quiz questions, record a late answer and export class marks.','Sunting soal, catat jawaban susulan, lalu unduh rekap kelas.'],
  pavilion:['Pavilion studio','Studio pavilion','Rehearse a product launch and a buyer meeting in the same booth.','Siapkan peluncuran produk dan pertemuan pembeli di satu booth.'],
@@ -21,14 +22,14 @@ const cards={
  bandul:['Pendulum','Bandul','Which length completes ten swings first?','Panjang tali mana yang lebih dulu menghasilkan sepuluh ayunan?'],
  glb:['Uniform motion','Gerak lurus beraturan','Measure how far a cart coasts in four seconds.','Ukur jarak luncur troli dalam empat detik.'],
  glbb:['Uniform acceleration','Gerak lurus berubah beraturan','Apply a steady force and measure the change in speed.','Berikan gaya tetap dan ukur perubahan kecepatan.']};
-function art(key){if(key==='shadow')return '<img class="thumb photo" src="shadow-foundry/cover.jpg" alt="">';if(key==='kaskita')return '<img class="thumb photo" src="kaskita/art/warteg.png" alt="">';if(key==='estate'||key==='pavilion')return '<img class="thumb photo" src="'+key+'-preview.jpg" alt="">';const shapes={
+function art(key){if(key==='shadow')return '<img class="thumb photo" src="shadow-foundry/cover.jpg" alt="">';if(key==='snack')return '<img class="thumb photo" src="snack-rally/cover.jpg" alt="">';if(key==='kaskita')return '<img class="thumb photo" src="kaskita/art/warteg.png" alt="">';if(key==='estate'||key==='pavilion')return '<img class="thumb photo" src="'+key+'-preview.jpg" alt="">';const shapes={
  pavilion:'<path fill="#cfaa81" d="M42 101V46l112-23 89 20v56l-98 26z"/><path fill="#394755" d="M42 46l100 22v55L42 101z"/><path fill="#ff7400" d="M160 66l62-14v23l-62 15z"/><path fill="#f7eadb" d="M75 97l44-10 39 8-46 12z"/>',
  estate:'<path d="M25 98l135-68 108 35-139 65z" fill="#bdad90"/>'+[0,1,2,3,4,5].map((v)=>{let x=65+(v%3)*38+Math.floor(v/3)*31,y=79-v%3*15+Math.floor(v/3)*13;return '<g transform="translate('+x+' '+y+')"><path fill="#6f6557" d="M0 0v-26l23 5V5z"/><path fill="#be9672" d="M23 5v-26l16-8v26z"/><path fill="#f8e4c4" d="M0-26l16-8 23 5-16 8z"/></g>'}).join(''),
  presensi:'<rect x="58" y="23" width="78" height="87" rx="8" fill="#354555"/><circle cx="97" cy="53" r="13" fill="#d9ae88"/><path d="M72 89q25-44 50 0" fill="#ff7400"/><path d="M160 48h58m-58 18h41m-41 18h52" stroke="#596c77" stroke-width="7"/>',
  bandul:'<path d="M50 23h175M85 23l-15 44m110-44 26 76" stroke="#334555" stroke-width="4"/><circle cx="70" cy="68" r="11" fill="#354555"/><circle cx="206" cy="100" r="13" fill="#ff7400"/>',
  glb:'',glbb:''};shapes.marks='<rect x="55" y="20" width="166" height="98" rx="6" fill="white"/><path d="M75 48h125m-125 22h125m-125 22h85" stroke="#293646" stroke-width="6"/>';shapes.physics=shapes.bandul;for(const k of ['glb','glbb']) shapes[k]='<path d="M20 99h235" stroke="#475761" stroke-width="3"/>'+[0,1,2,3].map(i=>'<g opacity="'+(.25+i*.24)+'" transform="translate('+(k==='glb'?32+i*60:30+i*i*22)+' 0)"><rect y="69" width="32" height="17" rx="3" fill="#ff7400"/><circle cx="6" cy="92" r="6"/><circle cx="25" cy="92" r="6"/></g>').join('');
  return '<svg class="thumb" viewBox="0 0 280 140" aria-hidden="true">'+shapes[key]+'</svg>'}
-function card(k){const [a,b,c,d]=cards[k];if(k==='shadow')return '<a class="card" href="shadow-foundry/">'+art(k)+'<h2>'+tx(a,b)+'</h2><p>'+tx(c,d)+'</p></a>';return '<a class="card" href="'+(k==='kaskita'?'kaskita/index.html?lang='+lang:'#'+k)+'">'+art(k)+'<h2>'+tx(a,b)+'</h2><p>'+tx(c,d)+'</p></a>'}
+function card(k){const [a,b,c,d]=cards[k];if(k==='snack')return '<a class="card" href="snack-rally/">'+art(k)+'<h2>'+tx(a,b)+'</h2><p>'+tx(c,d)+'</p></a>';if(k==='shadow')return '<a class="card" href="shadow-foundry/">'+art(k)+'<h2>'+tx(a,b)+'</h2><p>'+tx(c,d)+'</p></a>';return '<a class="card" href="'+(k==='kaskita'?'kaskita/index.html?lang='+lang:'#'+k)+'">'+art(k)+'<h2>'+tx(a,b)+'</h2><p>'+tx(c,d)+'</p></a>'}
 function section(name,keys){return '<section><h2>'+name+'</h2><div class="cards">'+keys.map(card).join('')+'</div></section>'}
 if(route==='pavilion')script('three.min.js',()=>script('pavilion.js'));
 else if(route==='bandul')script('bandul.js');
@@ -60,7 +61,7 @@ function renderShowroom(){
   ];
   app.classList.add('showroom');
   app.innerHTML='<div class="showroom-head"><h1>'+tx('Find a simulation for your team','Pilih simulasi untuk tim Anda')+'</h1><p>'+tx('What field do you work in?','Anda bergerak di bidang apa?')+'</p></div><div class="sector-picker" role="group" aria-label="'+tx('Field','Bidang')+'"></div><section id="spotlight" aria-live="polite"></section><h2 class="catalog-title">'+tx('All demos','Semua demo')+'</h2>'+section(tx('Events & real estate','Pameran & properti'),['pavilion','estate'])+section(tx('Teaching & school operations','Pengajaran & operasional sekolah'),['marks','physics','presensi'])+section(tx('Business & finance','Bisnis & keuangan'),['kaskita']);
-  app.insertAdjacentHTML('beforeend',section(tx('Games','Permainan'),['shadow']));
+  app.insertAdjacentHTML('beforeend',section(tx('Games','Permainan'),['shadow','snack']));
   const picker=app.querySelector('.sector-picker');
   function choose(item){
     for(const button of picker.children)button.setAttribute('aria-pressed',String(button.dataset.key===item.key));
